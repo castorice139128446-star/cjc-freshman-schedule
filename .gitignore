@@ -1,0 +1,13 @@
+.edgeone-token
+.edgeone/
+.env
+.env.*
+node_modules/
+*.apk
+*.zip
+*.jks
+*.keystore
+*.tmp-*
+
+dist/
+预览截图/

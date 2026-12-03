@@ -1,0 +1,6 @@
+{
+  "applicationId": "com.cjc.schedule",
+  "buildDirectory": "C:/cjc-build/proj/androidApp/build/outputs/apk/release",
+  "baseUrl": "https://laodakebiao.top",
+  "signerSha256": "79c3f4b430d09347a923be0799eb8fd5a5d0f68f7fed9fae7e40649089192a56"
+}

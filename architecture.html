@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0c11">
+<meta name="description" content="牢大课程表 · 系统架构图">
+<title>系统架构 · 牢大课程表</title>
+<link rel="icon" href="icon.webp">
+<style>
+  :root{
+    --bg:#0a0c11;
+    --fg:#eef1f6;
+    --muted:#98a2b3;
+    --accent:#f5b942;
+    --accent-soft:rgba(245,185,66,.13);
+    --accent-line:rgba(245,185,66,.28);
+    --line:rgba(255,255,255,.09);
+    --nav-h:56px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--fg);
+    font:15px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* 顶部导航：两个菜单 —— 下载 / 架构 */
+  .topnav{
+    height:var(--nav-h);
+    background:rgba(10,12,17,.85);
+    backdrop-filter:blur(14px) saturate(140%);
+    -webkit-backdrop-filter:blur(14px) saturate(140%);
+    border-bottom:1px solid var(--line);
+    position:relative;z-index:10;
+  }
+  .topnav-in{
+    max-width:1180px;margin:0 auto;padding:0 16px;
+    height:100%;display:flex;align-items:center;gap:14px;
+  }
+  .brand{
+    display:flex;align-items:center;gap:9px;flex:none;
+    color:var(--fg);text-decoration:none;font-weight:700;font-size:15px;
+  }
+  .brand img{width:26px;height:26px;border-radius:8px;object-fit:cover;background:#12151b}
+  .tabs{display:flex;gap:4px;margin-left:auto}
+  .tab{
+    padding:7px 16px;border-radius:10px;font-size:14px;font-weight:600;
+    color:var(--muted);text-decoration:none;border:1px solid transparent;
+    transition:color .18s, background .18s, border-color .18s;
+    white-space:nowrap;
+  }
+  .tab:hover{color:var(--fg);background:rgba(255,255,255,.06)}
+  .tab.is-active{
+    color:var(--accent);background:var(--accent-soft);border-color:var(--accent-line);
+  }
+
+  /* 图放在内嵌页里：保持生成时的完整行为（工具栏、缩放、说明卡片） */
+  .stage{
+    display:block;width:100%;
+    height:calc(100% - var(--nav-h));
+    height:calc(100dvh - var(--nav-h));
+    border:0;background:var(--bg);
+  }
+
+  @media (max-width:420px){
+    .brand span{display:none}
+    .tab{padding:7px 13px;font-size:13.5px}
+    .topnav-in{padding:0 12px;gap:8px}
+  }
+</style>
+</head>
+<body>
+
+<nav class="topnav" aria-label="站点导航">
+  <div class="topnav-in">
+    <a class="brand" href="index.html">
+      <img src="icon.webp" alt="" onerror="this.style.display='none'">
+      <span>牢大课程表</span>
+    </a>
+    <div class="tabs">
+      <a class="tab" href="index.html">下载</a>
+      <a class="tab is-active" href="architecture.html" aria-current="page">架构</a>
+    </div>
+  </div>
+</nav>
+
+<iframe
+  class="stage"
+  src="architecture-diagram.html?theme=dark"
+  title="牢大课程表 系统架构图"
+  loading="eager"
+  referrerpolicy="no-referrer"></iframe>
+
+</body>
+</html>

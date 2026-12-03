@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0c11">
+<meta name="description" content="牢大课程表 —— 昌吉学院强智教务专用课表，一键导入、节假日淡化、下一节课倒计时。">
+<title>牢大课程表 · 下载</title>
+<link rel="icon" href="icon.webp">
+<style>
+  :root{
+    --bg:#0a0c11;
+    --fg:#eef1f6;
+    --muted:#98a2b3;
+    --muted2:#6f7a8c;
+    --accent:#f5b942;
+    --accent2:#ffd98a;
+    --accent-soft:rgba(245,185,66,.13);
+    --accent-line:rgba(245,185,66,.28);
+    --glass:rgba(22,26,34,.62);
+    --glass-2:rgba(30,35,45,.72);
+    --line:rgba(255,255,255,.09);
+    --line-2:rgba(255,255,255,.14);
+    --radius:18px;
+  }
+
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+
+  html{scroll-behavior:smooth}
+
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--fg);
+    font:16px/1.68 system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    padding:0 0 72px;
+    overflow-x:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ── 顶部导航：两个菜单 —— 下载 / 架构 ───────────────────── */
+  .topnav{
+    position:sticky;top:0;z-index:60;
+    background:rgba(10,12,17,.8);
+    backdrop-filter:blur(14px) saturate(140%);
+    -webkit-backdrop-filter:blur(14px) saturate(140%);
+    border-bottom:1px solid var(--line);
+  }
+  .topnav-in{
+    max-width:760px;margin:0 auto;padding:0 20px;
+    height:56px;display:flex;align-items:center;gap:14px;
+  }
+  .topnav .brand{
+    display:flex;align-items:center;gap:9px;flex:none;
+    color:var(--fg);text-decoration:none;font-weight:700;font-size:15px;
+  }
+  .topnav .brand img{
+    width:26px;height:26px;border-radius:8px;object-fit:cover;background:#12151b;
+  }
+  .topnav .tabs{display:flex;gap:4px;margin-left:auto}
+  .topnav .tab{
+    padding:7px 16px;border-radius:10px;font-size:14px;font-weight:600;
+    color:var(--muted);text-decoration:none;border:1px solid transparent;
+    transition:color .18s, background .18s, border-color .18s;
+    white-space:nowrap;
+  }
+  .topnav .tab:hover{color:var(--fg);background:rgba(255,255,255,.06)}
+  .topnav .tab.is-active{
+    color:var(--accent);background:var(--accent-soft);border-color:var(--accent-line);
+  }
+
+  /* ── 背景层：色雾 + 粒子画布 ───────────────────────────── */
+  .bg-fx{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+
+  /* 柔光色雾，给粒子提供层次感 */
+  .bg-fx::before,
+  .bg-fx::after{
+    content:"";position:absolute;border-radius:50%;filter:blur(90px);opacity:.66;
+  }
+  .bg-fx::before{
+    width:min(70vw,680px);aspect-ratio:1;
+    background:radial-gradient(circle,rgba(245,185,66,.26),transparent 68%);
+    top:-14vw;left:-10vw;
+    animation:drift1 26s ease-in-out infinite alternate;
+  }
+  .bg-fx::after{
+    width:min(60vw,560px);aspect-ratio:1;
+    background:radial-gradient(circle,rgba(96,140,255,.24),transparent 68%);
+    bottom:-16vw;right:-12vw;
+    animation:drift2 32s ease-in-out infinite alternate;
+  }
+  @keyframes drift1{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(6vw,5vh,0) scale(1.12)}}
+  @keyframes drift2{from{transform:translate3d(0,0,0) scale(1.08)}to{transform:translate3d(-7vw,-4vh,0) scale(.95)}}
+
+  #particles{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+  /* ── 内容层 ──────────────────────────────────────────── */
+  .wrap{position:relative;z-index:1;max-width:760px;margin:0 auto;padding:0 20px}
+
+  /* ── Hero ───────────────────────────────────────────── */
+  header{padding:44px 0 30px;text-align:center}
+
+  .avatar-ring{
+    position:relative;display:inline-grid;place-items:center;
+    width:112px;height:112px;
+  }
+  .avatar-ring::before{
+    content:"";position:absolute;inset:-3px;border-radius:30px;
+    background:conic-gradient(from 0deg,var(--accent),transparent 35%,var(--accent2) 55%,transparent 85%,var(--accent));
+    opacity:.75;filter:blur(7px);
+    animation:spin 9s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .avatar{
+    position:relative;
+    width:106px;height:106px;border-radius:26px;object-fit:cover;
+    background:#12151b;
+    box-shadow:0 18px 44px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.07) inset;
+  }
+
+  h1{
+    font-size:clamp(27px,6.4vw,36px);
+    margin:22px 0 8px;letter-spacing:.6px;font-weight:800;
+    background:linear-gradient(100deg,#fff 12%,var(--accent2) 48%,var(--accent) 78%,#fff 100%);
+    background-size:200% auto;
+    -webkit-background-clip:text;background-clip:text;
+    color:transparent;
+    animation:sheen 7s linear infinite;
+  }
+  @keyframes sheen{to{background-position:200% center}}
+
+  .sub{color:var(--muted);font-size:14.5px;margin:0}
+
+  .ver{
+    display:inline-flex;align-items:center;gap:8px;
+    margin-top:18px;padding:6px 15px;border-radius:999px;
+    background:var(--accent-soft);color:var(--accent);font-size:13.5px;font-weight:600;
+    border:1px solid var(--accent-line);
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  }
+  .ver .dot{
+    width:7px;height:7px;border-radius:50%;background:var(--accent);flex:none;
+    box-shadow:0 0 0 0 rgba(245,185,66,.6);
+    animation:pulse 2.2s ease-out infinite;
+  }
+  @keyframes pulse{
+    0%{box-shadow:0 0 0 0 rgba(245,185,66,.55)}
+    70%{box-shadow:0 0 0 9px rgba(245,185,66,0)}
+    100%{box-shadow:0 0 0 0 rgba(245,185,66,0)}
+  }
+
+  /* ── 卡片 ───────────────────────────────────────────── */
+  .card{
+    position:relative;
+    background:var(--glass);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    padding:22px;
+    margin:18px 0;
+    backdrop-filter:blur(16px) saturate(140%);
+    -webkit-backdrop-filter:blur(16px) saturate(140%);
+    box-shadow:0 12px 40px rgba(0,0,0,.34);
+    overflow:hidden;
+    animation:rise .6s cubic-bezier(.22,1,.36,1) both;
+  }
+  /* 顶部高光描边 */
+  .card::before{
+    content:"";position:absolute;top:0;left:12%;right:12%;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent);
+  }
+  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+
+  .card h2{
+    display:flex;align-items:center;gap:9px;
+    font-size:14px;margin:0 0 16px;color:var(--muted);
+    font-weight:700;letter-spacing:.6px;text-transform:uppercase;
+  }
+  .card h2::before{
+    content:"";width:3px;height:15px;border-radius:2px;
+    background:linear-gradient(var(--accent),var(--accent2));flex:none;
+  }
+
+  /* ── 下载项 ─────────────────────────────────────────── */
+  .dl{
+    display:flex;align-items:center;gap:15px;
+    padding:16px;border-radius:14px;
+    background:var(--glass-2);
+    border:1px solid var(--line);
+    margin-bottom:11px;
+    text-decoration:none;color:inherit;
+    transition:border-color .2s, transform .2s, box-shadow .2s, background .2s;
+    position:relative;overflow:hidden;
+  }
+  .dl::after{ /* 悬停时掠过的高光 */
+    content:"";position:absolute;inset:0;
+    background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.09) 50%,transparent 65%);
+    transform:translateX(-110%);
+    transition:transform .65s ease;
+  }
+  .dl:hover{
+    border-color:var(--accent-line);
+    transform:translateY(-2px);
+    box-shadow:0 14px 34px rgba(0,0,0,.4), 0 0 0 1px rgba(245,185,66,.1);
+  }
+  .dl:hover::after{transform:translateX(110%)}
+  .dl:last-child{margin-bottom:0}
+
+  .dl .ico{
+    width:42px;height:42px;border-radius:12px;flex:none;
+    display:grid;place-items:center;
+    background:var(--accent-soft);
+    border:1px solid var(--accent-line);
+    color:var(--accent);font-size:19px;font-weight:700;
+  }
+  .dl .t{flex:1;min-width:0}
+  .dl .n{font-weight:700;font-size:15.5px;display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+  .dl .d{color:var(--muted2);font-size:12.5px;margin-top:3px}
+  .dl .arrow{
+    color:var(--accent);font-size:20px;flex:none;
+    transition:transform .2s;
+  }
+  .dl:hover .arrow{transform:translateY(3px)}
+
+  .tag{
+    display:inline-block;padding:2px 8px;border-radius:7px;
+    font-size:11px;font-weight:600;letter-spacing:.3px;
+    background:rgba(255,255,255,.07);color:var(--muted);
+    border:1px solid var(--line-2);
+  }
+  .badge-rec{
+    background:rgba(88,201,126,.14);color:#6fdc9b;
+    border-color:rgba(88,201,126,.32);
+  }
+
+  /* ── 功能建议（醒目卡片）─────────────────────────────── */
+  .card.is-ask{
+    border-color:var(--accent-line);
+    background:linear-gradient(180deg, rgba(245,185,66,.09), rgba(245,185,66,.03) 42%, var(--glass));
+    box-shadow:0 12px 40px rgba(0,0,0,.34), 0 0 0 1px rgba(245,185,66,.06) inset,
+               0 0 34px -12px rgba(245,185,66,.4);
+  }
+  .card.is-ask h2{color:var(--accent)}
+  .card.is-ask h2::before{height:16px}
+
+  .ask-field{
+    width:100%;display:block;
+    background:rgba(8,10,14,.66);
+    border:1px solid var(--line-2);
+    border-radius:12px;
+    color:var(--fg);
+    font:inherit;font-size:15px;
+    padding:12px 14px;
+    resize:vertical;min-height:88px;
+    transition:border-color .18s, box-shadow .18s;
+  }
+  .ask-field::placeholder{color:var(--muted2)}
+  .ask-field:focus{
+    outline:none;border-color:var(--accent-line);
+    box-shadow:0 0 0 3px rgba(245,185,66,.13);
+  }
+
+  .ask-row{
+    display:flex;gap:10px;margin-top:10px;align-items:stretch;flex-wrap:wrap;
+  }
+  .ask-row input{
+    flex:1 1 200px;min-width:0;
+    background:rgba(8,10,14,.66);
+    border:1px solid var(--line-2);border-radius:12px;
+    color:var(--fg);font:inherit;font-size:14px;
+    padding:11px 14px;transition:border-color .18s, box-shadow .18s;
+  }
+  .ask-row input::placeholder{color:var(--muted2)}
+  .ask-row input:focus{
+    outline:none;border-color:var(--accent-line);
+    box-shadow:0 0 0 3px rgba(245,185,66,.13);
+  }
+  .ask-row button{
+    flex:1 1 auto;width:100%;
+    padding:12px 26px;border-radius:12px;border:1px solid transparent;
+    background:linear-gradient(180deg,var(--accent2),var(--accent));
+    color:#241a05;font:inherit;font-size:15px;font-weight:800;
+    cursor:pointer;white-space:nowrap;
+    transition:transform .16s, box-shadow .16s, filter .16s;
+    box-shadow:0 8px 22px -8px rgba(245,185,66,.75);
+  }
+  .ask-row button:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.05)}
+  .ask-row button:disabled{opacity:.6;cursor:default;filter:grayscale(.25)}
+
+  .ask-msg{
+    font-size:13.5px;margin-top:10px;min-height:19px;
+    color:var(--muted);
+  }
+  .ask-msg.is-ok{color:#6fdc9b}
+  .ask-msg.is-err{color:#ff9b9b}
+
+  .ask-tip{
+    font-size:12.5px;color:var(--muted2);margin-top:8px;
+  }
+
+  /* ── 更新内容 ───────────────────────────────────────── */
+  #changelog{margin:0;padding:0;list-style:none}
+  #changelog li{
+    position:relative;padding:9px 0 9px 20px;font-size:14.5px;
+    color:var(--muted);border-bottom:1px solid rgba(255,255,255,.05);
+  }
+  #changelog li:last-child{border-bottom:0;padding-bottom:0}
+  #changelog li::before{
+    content:"";position:absolute;left:2px;top:18px;
+    width:6px;height:6px;border-radius:50%;
+    background:var(--accent);opacity:.75;
+  }
+  #changelog li b, #changelog li strong{color:var(--fg)}
+
+  /* ── 步骤 ───────────────────────────────────────────── */
+  .steps{counter-reset:s;list-style:none;padding:0;margin:0}
+  .steps li{
+    position:relative;padding-left:40px;margin-bottom:15px;
+    color:var(--muted);font-size:14.5px;
+  }
+  .steps li:last-child{margin-bottom:0}
+  .steps li::before{
+    counter-increment:s;content:counter(s);
+    position:absolute;left:0;top:0;
+    width:27px;height:27px;border-radius:9px;
+    background:var(--accent-soft);color:var(--accent);
+    font-size:13px;font-weight:800;display:grid;place-items:center;
+    border:1px solid var(--accent-line);
+  }
+  .steps b{color:var(--fg)}
+
+  /* ── 代码 / 杂项 ────────────────────────────────────── */
+  code{
+    background:rgba(8,10,14,.8);border:1px solid var(--line);
+    border-radius:7px;padding:3px 8px;font-size:13px;color:var(--accent2);
+    font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+    word-break:break-all;
+  }
+  .muted{color:var(--muted);font-size:13.5px}
+  a{color:var(--accent)}
+  .empty{color:var(--muted);font-size:14px}
+
+  /* ── 页脚 ───────────────────────────────────────────── */
+  footer{
+    text-align:center;color:var(--muted2);font-size:12.5px;
+    margin-top:40px;line-height:2;
+  }
+  footer a{color:var(--muted);text-decoration:none;border-bottom:1px dashed var(--line-2)}
+  footer a:hover{color:var(--accent);border-bottom-color:var(--accent-line)}
+
+  /* ── 可访问性：减少动效 ─────────────────────────────── */
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation:none!important;transition:none!important}
+    html{scroll-behavior:auto}
+  }
+
+  @media (max-width:420px){
+    .card{padding:18px;border-radius:16px}
+    header{padding:48px 0 24px}
+    .avatar-ring{width:96px;height:96px}
+    .avatar{width:92px;height:92px;border-radius:23px}
+    .dl{padding:14px;gap:12px}
+    .dl .ico{width:38px;height:38px;font-size:17px}
+  }
+</style>
+</head>
+<body>
+
+<!-- 顶部导航 -->
+<nav class="topnav" aria-label="站点导航">
+  <div class="topnav-in">
+    <a class="brand" href="index.html">
+      <img src="icon.webp" alt="" onerror="this.style.display='none'">
+      <span>牢大课程表</span>
+    </a>
+    <div class="tabs">
+      <a class="tab is-active" href="index.html" aria-current="page">下载</a>
+      <a class="tab" href="architecture.html">架构</a>
+    </div>
+  </div>
+</nav>
+
+<!-- 背景：色雾 + 粒子 -->
+<div class="bg-fx" aria-hidden="true">
+  <canvas id="particles"></canvas>
+</div>
+
+<div class="wrap">
+
+  <header>
+    <div class="avatar-ring">
+      <img class="avatar" src="icon.webp" alt="牢大课程表" onerror="this.style.display='none'">
+    </div>
+    <h1>牢大课程表</h1>
+    <p class="sub">昌吉学院 · 强智教务专用课表</p>
+    <div class="ver" id="verBadge"><span class="dot"></span><span id="verText">读取版本中…</span></div>
+  </header>
+
+  <!-- 功能建议：放在最上面，一进来就能看到 -->
+  <div class="card is-ask" style="animation-delay:.05s">
+    <h2>想要什么功能？</h2>
+    <p class="muted" style="margin:0 0 14px">
+      用着不顺手、缺个功能，或者想适配你们学校的教务系统 —— 直接写在这里，我会看。
+    </p>
+    <form id="askForm" autocomplete="off">
+      <textarea id="askText" class="ask-field" rows="3" maxlength="1000"
+        placeholder="例如：希望课表能同步到手机日历 / 支持 XX 学校的教务系统 / 想要深色小组件…"></textarea>
+      <div class="ask-row">
+        <button id="askBtn" type="submit">提交建议</button>
+      </div>
+      <div class="ask-msg" id="askMsg" role="status" aria-live="polite"></div>
+    </form>
+    <p class="ask-tip">不用注册，一句话也行。</p>
+  </div>
+
+  <div class="card" style="animation-delay:.08s">
+    <h2>下载安装包</h2>
+    <div id="downloads"><div class="empty">正在读取 latest.json…</div></div>
+  </div>
+
+  <div class="card" style="animation-delay:.1s">
+    <h2>安装步骤</h2>
+    <ol class="steps">
+      <li>点上面的按钮下载 APK（建议选 <b>arm64-v8a</b>，绝大多数手机都是这个）。</li>
+      <li>下载完成后点开文件，系统会提示「未知来源应用」，允许后即可安装。</li>
+      <li>若提示 <b>应用未安装</b>，说明选错了 CPU 架构，换另一个安装包重试。</li>
+      <li>已经装过旧版本时，<b>直接覆盖安装即可</b>，课表数据不会丢失。</li>
+    </ol>
+  </div>
+
+  <div class="card" style="animation-delay:.15s">
+    <h2>App 内自动更新</h2>
+    <p class="muted" style="margin:0 0 12px">
+      打开 App →「我的」→「更多」→「检查更新」，即可自动比对版本并下载新版。
+    </p>
+    <p class="muted" style="margin:0">
+      更新源地址：<code id="baseUrl">-</code>
+    </p>
+  </div>
+
+  <div class="card" style="animation-delay:.2s">
+    <h2>项目架构</h2>
+    <p class="muted" style="margin:0 0 14px">
+      一张可交互的架构图，看清这个 App 是怎么搭起来的：界面层、数据层、教务导入链路与凭据安全边界。
+    </p>
+    <a class="dl" href="architecture.html">
+      <div class="ico">◈</div>
+      <div class="t">
+        <div class="n">查看系统架构图<span class="tag badge-rec">可交互</span></div>
+        <div class="d">路径高亮 · 缩放 · 搜索，可导出 PNG / SVG</div>
+      </div>
+      <div class="arrow">→</div>
+    </a>
+  </div>
+
+  <!-- 更新内容：放在最后，避免一进页面就被大段文字占满 -->
+  <div class="card" id="changelogCard" style="display:none;animation-delay:.25s">
+    <h2>更新内容</h2>
+    <ul id="changelog"></ul>
+  </div>
+
+  <footer>
+    本站为静态页面，仅提供安装包下载<br>
+    基于开源项目
+    <a href="https://github.com/ShiGuangSchedule/shiguangschedule" target="_blank" rel="noreferrer">拾光课程表</a>
+    (Apache-2.0) 二次开发 ·
+    <a href="architecture.html">系统架构图</a>
+  </footer>
+</div>
+
+<script>
+/* ══════════════════════════════════════════════════════════
+   背景粒子系统
+   ─ 就近连线形成网状，鼠标靠近时轻微排斥
+   ─ 数量按屏幕面积自适应，DPR 上限 2 保证移动端性能
+   ─ 标签页不可见 / 用户开启「减少动效」时自动停止
+   ══════════════════════════════════════════════════════════ */
+(function () {
+  const canvas = document.getElementById('particles');
+  if (!canvas) return;
+
+  const reduceMotion = window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const ctx = canvas.getContext('2d', { alpha: true });
+  if (!ctx) return;
+
+  let W = 0, H = 0, DPR = 1;
+  let particles = [];
+  let rafId = null;
+  let running = false;
+
+  const mouse = { x: -9999, y: -9999, active: false };
+
+  const LINK_DIST = 148;      // 连线最大距离（放大 = 网更密）
+  const MOUSE_DIST = 130;     // 鼠标影响半径
+  const LINK_ALPHA = 0.36;    // 连线基础亮度
+
+  function particleCount() {
+    // 密度调高：原来 /19000、上限 86，现在 /10500、上限 150
+    const byArea = Math.round((W * H) / 10500);
+    return Math.max(48, Math.min(150, byArea));
+  }
+
+  function makeParticle() {
+    return {
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: (Math.random() - 0.5) * 0.26,
+      vy: (Math.random() - 0.5) * 0.26,
+      r: Math.random() * 1.7 + 1.1,    // 半径 1.1 ~ 2.8，比原来大
+      a: Math.random() * 0.3 + 0.58,   // 基础透明度 0.58 ~ 0.88，比原来亮
+      tw: Math.random() * Math.PI * 2  // 闪烁相位
+    };
+  }
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = canvas.clientWidth || window.innerWidth;
+    H = canvas.clientHeight || window.innerHeight;
+
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    const n = particleCount();
+    if (particles.length > n) particles.length = n;
+    while (particles.length < n) particles.push(makeParticle());
+  }
+
+  function step() {
+    ctx.clearRect(0, 0, W, H);
+
+    // 移动
+    for (const p of particles) {
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // 边界回弹（留一点余量，避免贴边）
+      if (p.x < -20) { p.x = -20; p.vx = Math.abs(p.vx); }
+      if (p.x > W + 20) { p.x = W + 20; p.vx = -Math.abs(p.vx); }
+      if (p.y < -20) { p.y = -20; p.vy = Math.abs(p.vy); }
+      if (p.y > H + 20) { p.y = H + 20; p.vy = -Math.abs(p.vy); }
+    }
+
+    // 连线
+    ctx.lineWidth = 0.7;
+    for (let i = 0; i < particles.length; i++) {
+      const a = particles[i];
+      for (let j = i + 1; j < particles.length; j++) {
+        const b = particles[j];
+        const dx = a.x - b.x, dy = a.y - b.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > LINK_DIST * LINK_DIST) continue;
+
+        const d = Math.sqrt(d2);
+        const alpha = (1 - d / LINK_DIST) * LINK_ALPHA;
+        if (alpha <= 0.006) continue;
+
+        // 靠近鼠标的连线偏暖色，其余偏冷白
+        const near = mouse.active && Math.hypot(a.x - mouse.x, a.y - mouse.y) < MOUSE_DIST;
+        ctx.strokeStyle = near
+          ? 'rgba(255,205,110,' + alpha.toFixed(3) + ')'
+          : 'rgba(200,216,255,' + alpha.toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+    }
+
+    // 粒子本体
+    const t = performance.now() / 1000;
+    for (const p of particles) {
+      let alpha = p.a + Math.sin(t * 0.9 + p.tw) * 0.2;
+      if (alpha < 0.14) alpha = 0.14;
+      if (alpha > 1) alpha = 1;
+
+      // 鼠标附近的粒子被「点亮」并轻微推开
+      let px = p.x, py = p.y;
+      if (mouse.active) {
+        const dx = p.x - mouse.x, dy = p.y - mouse.y;
+        const d = Math.hypot(dx, dy);
+        if (d < MOUSE_DIST && d > 0.001) {
+          const push = (1 - d / MOUSE_DIST) * 18;
+          px += (dx / d) * push;
+          py += (dy / d) * push;
+          alpha = Math.min(1, alpha + (1 - d / MOUSE_DIST) * 0.5);
+        }
+      }
+
+      // 给稍大一点的粒子加一圈低透明度光晕：
+      // 只画在 r>1.9 的那部分上（约 1/3），既更亮又不会拖慢帧率
+      if (p.r > 1.9) {
+        ctx.beginPath();
+        ctx.arc(px, py, p.r * 2.6, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,240,205,' + (alpha * 0.16).toFixed(3) + ')';
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.arc(px, py, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,248,228,' + alpha.toFixed(3) + ')';
+      ctx.fill();
+    }
+
+    rafId = requestAnimationFrame(step);
+  }
+
+  function start() {
+    if (running || reduceMotion) return;
+    running = true;
+    rafId = requestAnimationFrame(step);
+  }
+  function stop() {
+    running = false;
+    if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+  }
+
+  // 鼠标 / 触摸交互
+  window.addEventListener('pointermove', function (e) {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+  }, { passive: true });
+
+  window.addEventListener('pointerleave', function () {
+    mouse.active = false;
+    mouse.x = mouse.y = -9999;
+  }, { passive: true });
+
+  // 尺寸变化（节流）
+  let rt = null;
+  window.addEventListener('resize', function () {
+    if (rt) clearTimeout(rt);
+    rt = setTimeout(resize, 160);
+  }, { passive: true });
+
+  // 切到后台时停止，省电
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) stop(); else start();
+  });
+
+  resize();
+
+  if (reduceMotion) {
+    // 静态画一帧即可，不做动画
+    step();
+    stop();
+    ctx.clearRect(0, 0, W, H);
+  } else {
+    start();
+  }
+})();
+
+/* ══════════════════════════════════════════════════════════
+   下载列表：读取 latest.json
+   ══════════════════════════════════════════════════════════ */
+const ABI_LABEL = {
+  'arm64-v8a':   { n: '现代手机', d: '绝大多数 2017 年后的安卓手机', rec: true, ico: '↓' },
+  'armeabi-v7a': { n: '老旧设备', d: '32 位老机型备用',              ico: '↓' },
+  'x86_64':      { n: '模拟器',   d: '安卓模拟器 / 特殊设备',         ico: '↓' }
+};
+
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+fetch('latest.json', { cache: 'no-store' })
+  .then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  })
+  .then(function (data) {
+    const ver = String(data.tag_name || '').replace(/^v/i, '').trim();
+
+    const verText = document.getElementById('verText');
+    if (verText) verText.textContent = ver ? '最新版本 v' + ver : '版本未知';
+
+    const box = document.getElementById('downloads');
+    const assets = data.assets || [];
+    if (!assets.length) {
+      box.innerHTML = '<div class="empty">latest.json 里没有安装包</div>';
+      return;
+    }
+
+    box.innerHTML = assets.map(function (a) {
+      const m = String(a.name || '').match(/(arm64-v8a|armeabi-v7a|x86_64)/);
+      const abi = m ? m[1] : '';
+      const info = ABI_LABEL[abi] || { n: abi || '安装包', d: '', ico: '↓' };
+      const size = a.size ? (a.size / 1024 / 1024).toFixed(2) + ' MB' : '';
+      const desc = [info.d, size].filter(Boolean).join(' · ');
+
+      return '<a class="dl" href="' + esc(a.browser_download_url) + '">' +
+        '<div class="ico">' + esc(info.ico) + '</div>' +
+        '<div class="t">' +
+          '<div class="n">' + esc(info.n) +
+            (abi ? '<span class="tag' + (info.rec ? ' badge-rec' : '') + '">' + esc(abi) + '</span>' : '') +
+          '</div>' +
+          (desc ? '<div class="d">' + esc(desc) + '</div>' : '') +
+        '</div>' +
+        '<div class="arrow">↓</div>' +
+      '</a>';
+    }).join('');
+
+    const base = document.getElementById('baseUrl');
+    try {
+      base.textContent = new URL(assets[0].browser_download_url).origin;
+    } catch (e) {
+      base.textContent = '-';
+    }
+
+    // 更新内容：逐行渲染，纯文本不解析 HTML
+    const body = String(data.body || '').trim();
+    if (body) {
+      const list = body.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+      document.getElementById('changelog').innerHTML = list
+        .map(function (l) { return '<li>' + esc(l) + '</li>'; })
+        .join('');
+      document.getElementById('changelogCard').style.display = '';
+    }
+  })
+  .catch(function (err) {
+    const verText = document.getElementById('verText');
+    if (verText) verText.textContent = '无法读取版本信息';
+    document.getElementById('downloads').innerHTML =
+      '<div class="empty">读取 latest.json 失败：' + esc(err.message) +
+      '<br>请确认文件存在且为合法 JSON。</div>';
+  });
+
+/* ══════════════════════════════════════════════════════════
+   功能建议：提交到 /api/suggest（EdgeOne 云函数）
+   ══════════════════════════════════════════════════════════ */
+(function () {
+  const form = document.getElementById('askForm');
+  if (!form) return;
+
+  const textEl = document.getElementById('askText');
+  const btn = document.getElementById('askBtn');
+  const msg = document.getElementById('askMsg');
+
+  function say(kind, text) {
+    msg.className = 'ask-msg' + (kind ? ' is-' + kind : '');
+    msg.textContent = text || '';
+  }
+
+  // 边打字边提示还能写多少（超长时才提醒）
+  textEl.addEventListener('input', function () {
+    const left = 1000 - textEl.value.length;
+    if (left <= 100) say(left > 0 ? '' : 'err', left > 0 ? '还能写 ' + left + ' 个字' : '已经到上限了');
+    else if (msg.textContent) say('', '');
+  });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+
+    const text = textEl.value.trim();
+
+    if (text.length < 2) { say('err', '再多写几个字吧'); textEl.focus(); return; }
+
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = '提交中…';
+    say('', '');
+
+    fetch('/api/suggest', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: text })
+    })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          return { ok: r.ok, status: r.status, data: d };
+        });
+      })
+      .then(function (res) {
+        if (res.ok && res.data && res.data.ok) {
+          say('ok', '收到了，谢谢！你的建议我看见就会安排。');
+          textEl.value = '';
+        } else {
+          say('err', (res.data && res.data.error) || '提交失败（HTTP ' + res.status + '），稍后再试');
+        }
+      })
+      .catch(function () {
+        say('err', '网络不太好，稍后再试');
+      })
+      .then(function () {
+        btn.disabled = false;
+        btn.textContent = label;
+      });
+  });
+})();
+</script>
+</body>
+</html>
