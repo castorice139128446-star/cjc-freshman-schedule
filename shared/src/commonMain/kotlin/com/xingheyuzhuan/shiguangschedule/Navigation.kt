@@ -38,16 +38,17 @@ sealed interface Destination : NavKey {
     @Serializable data object NotificationSettings : Destination
     @Serializable data object MoreOptions : Destination
     @Serializable data object OpenSourceLicenses : Destination
-    @Serializable data object UpdateRepo : Destination
     @Serializable data object QuickActions : Destination
     @Serializable data object TweakSchedule : Destination
     @Serializable data object QuickDelete : Destination
-    @Serializable data object ContributionList : Destination
     @Serializable data object CourseManagementList : Destination
     @Serializable data object StyleSettings : Destination
     @Serializable data object ThemeSettings : Destination
     @Serializable data object BackupAndRestore : Destination
     @Serializable data object LanguageSettings : Destination
+
+    /** 教务账号自动填充设置 */
+    @Serializable data object CredentialSettings : Destination
 
     // --- 动态传参页面 ---
     @Serializable
@@ -61,7 +62,9 @@ sealed interface Destination : NavKey {
     @Serializable
     data class WebView(
         val initialUrl: String? = "about:blank",
-        val assetJsPath: String? = null
+        val assetJsPath: String? = null,
+        /** 登录成功后自动执行导入（首次引导用），无需用户再点一次 */
+        val autoImport: Boolean = false
     ) : Destination
 
     @Serializable
@@ -109,16 +112,15 @@ val navSerializersModule = SerializersModule {
         subclass(Destination.NotificationSettings::class)
         subclass(Destination.MoreOptions::class)
         subclass(Destination.OpenSourceLicenses::class)
-        subclass(Destination.UpdateRepo::class)
         subclass(Destination.QuickActions::class)
         subclass(Destination.TweakSchedule::class)
         subclass(Destination.QuickDelete::class)
-        subclass(Destination.ContributionList::class)
         subclass(Destination.CourseManagementList::class)
         subclass(Destination.StyleSettings::class)
         subclass(Destination.ThemeSettings::class)
         subclass(Destination.BackupAndRestore::class)
         subclass(Destination.LanguageSettings::class)
+        subclass(Destination.CredentialSettings::class)
 
         // 带参数据类
         subclass(Destination.AdapterSelection::class)

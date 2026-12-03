@@ -16,12 +16,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.xingheyuzhuan.shiguangschedule.ui.components.ToastManager
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import org.koin.compose.viewmodel.koinViewModel
 import shiguangschedule.shared.generated.resources.Res
 import shiguangschedule.shared.generated.resources.arrow_back_24px
 import shiguangschedule.shared.generated.resources.title_course_notification_settings
+import shiguangschedule.shared.generated.resources.toast_holidays_update_success
+import shiguangschedule.shared.generated.resources.toast_update_failed
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,6 +33,11 @@ fun NotificationSettingsScreen(
     viewModel: NotificationSettingsViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val holidaySuccessText = stringResource(Res.string.toast_holidays_update_success)
+    // 取模板本身（%1$s）再手工替换：因为替换内容是运行时才知道的字符串
+    val holidayFailedTemplate = stringResource(Res.string.toast_update_failed)
+        .replace("%1\$s", "%s")
 
     Scaffold(
         topBar = {
@@ -62,7 +70,22 @@ fun NotificationSettingsScreen(
             item {
                 AdvancedSettingsCard(
                     uiState = uiState,
-                    onUpdateHolidays = { viewModel.updateHolidays() },
+                    onUpdateHolidays = {
+                        // 之前这里没传回调，成功失败都毫无反馈；现在明确提示结果
+                        viewModel.updateHolidays { result ->
+                            result.fold(
+                                onSuccess = { ToastManager.show(holidaySuccessText) },
+                                onFailure = { e ->
+                                    ToastManager.show(
+                                        holidayFailedTemplate.replace(
+                                            "%s",
+                                            e.message ?: "未知错误"
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    },
                     onClearSkippedDates = { viewModel.showDialog(NotificationDialogType.ClearConfirmation) },
                     onViewSkippedDates = { viewModel.showDialog(NotificationDialogType.ViewSkippedDates) }
                 )

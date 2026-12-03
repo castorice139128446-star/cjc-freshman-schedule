@@ -2,6 +2,8 @@ package com.xingheyuzhuan.shiguangschedule.data.repository
 
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableDao
+import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
+import androidx.room3.withWriteTransaction
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.CourseTableImportModel
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.ImportCourseJsonModel
@@ -64,7 +66,8 @@ class BackupRepository(
     private val courseTableRepository: CourseTableRepository,
     private val courseConversionRepository: CourseConversionRepository,
     private val appSettingsRepository: AppSettingsRepository,
-    private val styleSettingsRepository: StyleSettingsRepository
+    private val styleSettingsRepository: StyleSettingsRepository,
+    private val database: MainAppDatabase
 ) {
 
     /**
@@ -78,13 +81,13 @@ class BackupRepository(
             modules.forEach { module ->
                 when (module) {
                     BackupModule.COURSE -> {
-                        exportAllCourseTablesCbor()?.let {
+                        (exportAllCourseTablesCbor() ?: error("无法完整备份课表")).let {
                             payloadMap[module.key] = it
                             moduleInfos.add(ModuleInfo(module.key, CourseImportExport.COURSE_SCHEMA_VERSION))
                         }
                     }
                     BackupModule.STYLE -> {
-                        exportAppStyleBytes()?.let {
+                        (exportAppStyleBytes() ?: error("无法完整备份样式")).let {
                             payloadMap[module.key] = it
                             moduleInfos.add(ModuleInfo(module.key, StyleSettingsRepository.STYLE_SCHEMA_VERSION))
                         }
@@ -113,6 +116,12 @@ class BackupRepository(
      */
     suspend fun restoreFullSoftwareBackup(backupPackage: AppBackupPackage): Result<Unit> = withContext(Dispatchers.IO) {
         try {
+            // 所有模块先解码校验，避免先覆盖课表后才发现样式已损坏。
+            try {
+                validateBackupPackage(backupPackage)
+            } catch (_: Exception) {
+                return@withContext Result.failure(IllegalArgumentException(BACKUP_VALIDATION_ERROR))
+            }
             backupPackage.meta.modules.forEach { info ->
                 when (info.key) {
                     BackupModule.COURSE.key -> {
@@ -128,7 +137,7 @@ class BackupRepository(
                 }
             }
             backupPackage.meta.modules.forEach { info ->
-                val data = backupPackage.payloadMap[info.key] ?: return@forEach
+                val data = backupPackage.payloadMap.getValue(info.key)
                 val result = when (info.key) {
                     BackupModule.COURSE.key -> restoreAllCourseTablesCbor(data)
                     BackupModule.STYLE.key -> restoreAppStyleBytes(data)
@@ -151,8 +160,8 @@ class BackupRepository(
             if (allTablesFromDb.isEmpty()) return@withContext null
             val appSettings = appSettingsRepository.getAppSettingsOnce()
 
-            val tablePacks = allTablesFromDb.mapNotNull { table ->
-                val exportModel = courseConversionRepository.exportCourseTableToJson(table.id) ?: return@mapNotNull null
+            val tablePacks = allTablesFromDb.map { table ->
+                val exportModel = courseConversionRepository.exportCourseTableToJson(table.id) ?: error("无法完整读取课表")
                 SingleTablePack(table.id, table.name, table.createdAt, exportModel)
             }
 
@@ -186,18 +195,19 @@ class BackupRepository(
                 return@withContext Result.failure(IllegalStateException(getString(Res.string.backup_err_version_too_new)))
             }
 
-            courseTableRepository.getAllCourseTables().first().forEach { courseTableDao.delete(it) }
-
-            envelope.allTables.forEach { pack ->
-                courseTableDao.insert(CourseTable(pack.tableId, pack.tableName, pack.createdAt))
-                val importModel = CourseTableImportModel(
-                    courses = pack.tableData.courses.map {
-                        ImportCourseJsonModel(it.id, it.name, it.teacher, it.position, it.day, it.startSection, it.endSection, it.weeks, it.isCustomTime, it.customStartTime, it.customEndTime, it.color, it.remark)
-                    },
-                    timeSlots = pack.tableData.timeSlots,
-                    config = pack.tableData.config
-                )
-                courseConversionRepository.importCourseTableFromJson(pack.tableId, importModel)
+            validateCourseBackup(envelope)
+            database.withWriteTransaction {
+                val existing = courseTableRepository.getAllCourseTables().first()
+                val previousConfigs = existing.associate { it.id to appSettingsRepository.getCourseConfigOnce(it.id) }
+                existing.forEach { courseConversionRepository.captureRecoveryPoint(it.id, "恢复备份前") }
+                existing.forEach { courseTableDao.delete(it) }
+                envelope.allTables.forEach { pack ->
+                    courseTableDao.insert(CourseTable(pack.tableId, pack.tableName, pack.createdAt))
+                    val model = pack.tableData.toImportModel()
+                    val config = model.config?.copy(showWeekends = model.config.showWeekends ?: previousConfigs[pack.tableId]?.showWeekends ?: true)
+                    courseConversionRepository.importCourseTableFromJson(pack.tableId, model.copy(config = config),
+                        createRecoveryPoint = false, preserveExistingColors = false)
+                }
             }
 
             val backupTargetTableId = envelope.currentCourseTableId

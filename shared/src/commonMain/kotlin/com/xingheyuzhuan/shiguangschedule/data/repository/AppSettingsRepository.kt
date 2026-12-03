@@ -51,7 +51,7 @@ class AppSettingsRepository(
      */
     private val COURSE_CONFIG_TEMPLATE = CourseTableConfig(
         courseTableId = "",
-        showWeekends = false,
+        showWeekends = true,
         semesterStartDate = null,
         semesterTotalWeeks = 20,
         firstDayOfWeek = DayOfWeek.MONDAY.isoDayNumber
@@ -76,6 +76,26 @@ class AppSettingsRepository(
     }
 
     /**
+     * 把某个日期从节假日集合里移除（用户在课表里手动取消）。
+     *
+     * @param isoDate 形如 "2026-10-01"
+     */
+    suspend fun removeSkippedDate(isoDate: String) {
+        val current = getAppSettingsOnce()
+        if (isoDate !in current.skippedDates) return
+        insertOrUpdateAppSettings(current.copy(skippedDates = current.skippedDates - isoDate))
+    }
+
+    /**
+     * 手动把某个日期标为节假日。
+     */
+    suspend fun addSkippedDate(isoDate: String) {
+        val current = getAppSettingsOnce()
+        if (isoDate in current.skippedDates) return
+        insertOrUpdateAppSettings(current.copy(skippedDates = current.skippedDates + isoDate))
+    }
+
+    /**
      * 更新应用设置。
      * 将对象解构并原子化地写入 DataStore。
      */
@@ -85,6 +105,7 @@ class AppSettingsRepository(
             prefs[AppSettingsModel.KEY_REMINDER_ENABLED] = newSettings.reminderEnabled
             prefs[AppSettingsModel.KEY_REMIND_BEFORE_MINUTES] = newSettings.remindBeforeMinutes
             prefs[AppSettingsModel.KEY_SKIPPED_DATES] = newSettings.skippedDates
+            prefs[AppSettingsModel.KEY_LAST_HOLIDAY_UPDATE] = newSettings.lastHolidayUpdateMillis
             prefs[AppSettingsModel.KEY_AUTO_MODE_ENABLED] = newSettings.autoModeEnabled
             prefs[AppSettingsModel.KEY_AUTO_CONTROL_MODE] = newSettings.autoControlMode.value
             prefs[AppSettingsModel.KEY_COMPAT_WEARABLE_SYNC] = newSettings.compatWearableSync

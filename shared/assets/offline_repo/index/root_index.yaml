@@ -1,0 +1,9 @@
+# index/root_index.yaml
+# 昌吉学院专属构建版根索引：仅注册昌吉学院一个学校。
+# 与 shiguang_warehouse 的 index/root_index.yaml 格式完全一致。
+
+schools:
+  - id: "CJC"
+    name: "昌吉学院"
+    initial: "C"
+    resource_folder: "CJC"

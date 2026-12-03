@@ -2,6 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.ui.schoolselection.web
 
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport
 import com.xingheyuzhuan.shiguangschedule.data.repository.CourseConversionRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.ImportSemesterSetup
 import com.xingheyuzhuan.shiguangschedule.ui.components.ToastManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,17 +18,20 @@ class WebBridgeHandler(
     private val coroutineScope: CoroutineScope,
     private val uiEventChannel: SendChannel<WebUiEvent>,
     private val courseConversionRepository: CourseConversionRepository,
+    private val importSemesterSetup: ImportSemesterSetup,
     private val onTaskCompleted: () -> Unit,
     private val evaluateJs: (script: String, callback: ((String?) -> Unit)?) -> Unit
 ) {
     private val json = CourseImportExport.json
     private var importTableId: String? = null
+    private var successfullyImportedTableId: String? = null
 
     /**
      * 设置当前导入的目标课表 ID。
      */
     fun setImportTableId(tableId: String?) {
         this.importTableId = tableId
+        successfullyImportedTableId = null
     }
 
     /**
@@ -216,6 +220,7 @@ class WebBridgeHandler(
 
             coroutineScope.launch(Dispatchers.Main) {
                 result.onSuccess {
+                    successfullyImportedTableId = tableId
                     ToastManager.show("课程导入成功！课表已更新。")
                     if (callbackId != null) resolveJsPromise(callbackId, "true")
                 }.onFailure { e ->
@@ -292,8 +297,14 @@ class WebBridgeHandler(
      * 通知 Web 任务执行完成，清理上下文状态。
      */
     fun notifyTaskCompletion() {
+        val tableId = successfullyImportedTableId
+        successfullyImportedTableId = null
         importTableId = null
-        onTaskCompleted()
+        coroutineScope.launch(Dispatchers.Main) {
+            // Do not prompt for cancelled/failed imports or duplicate completion messages.
+            if (tableId != null) importSemesterSetup.request(tableId)
+            onTaskCompleted()
+        }
     }
 
     private inline fun <reified T> parsePayload(payloadJson: String?): T? {

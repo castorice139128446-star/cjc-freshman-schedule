@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport
 import com.xingheyuzhuan.shiguangschedule.data.repository.CourseConversionRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.ImportSemesterSetup
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +22,8 @@ import shiguangschedule.shared.generated.resources.*
  */
 @KoinViewModel
 class CourseTableConversionViewModel(
-    private val courseConversionRepository: CourseConversionRepository
+    private val courseConversionRepository: CourseConversionRepository,
+    private val importSemesterSetup: ImportSemesterSetup
 ) : ViewModel() {
 
     // UI 状态流：维护界面加载状态及各类对话框的显隐控制
@@ -128,6 +130,7 @@ class CourseTableConversionViewModel(
                 val jsonString = source.readUtf8()
                 val importModel = CourseImportExport.json.decodeFromString<CourseImportExport.CourseTableImportModel>(jsonString)
                 courseConversionRepository.importCourseTableFromJson(tableId, importModel)
+                importSemesterSetup.request(tableId)
 
                 val message = getString(Res.string.toast_import_success)
                 _events.send(ConversionEvent.ShowMessage(message))

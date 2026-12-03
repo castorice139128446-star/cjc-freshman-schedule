@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xingheyuzhuan.shiguangschedule.Destination
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
@@ -199,6 +200,34 @@ fun CourseTableConversionScreen(
         ) {
             Spacer(Modifier.height(16.dp))
 
+            // 教务导入放在最上面，并用主色卡片突出（这是最常用的功能）
+            Text(
+                stringResource(Res.string.section_school_import),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    ConversionRow(
+                        title = stringResource(Res.string.item_school_system_import),
+                        desc = stringResource(Res.string.desc_school_import_quick),
+                        onClick = { onNavigate(Destination.SchoolSelectionListScreen) }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
             Text(stringResource(Res.string.section_file_conversion), style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             Card(
@@ -223,24 +252,6 @@ fun CourseTableConversionScreen(
                         title = stringResource(Res.string.item_export_ics_file),
                         desc = stringResource(Res.string.desc_export_ics_with_alarm),
                         onClick = { viewModel.onExportIcsClick() }
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            Text(stringResource(Res.string.section_school_import), style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    ConversionRow(
-                        title = stringResource(Res.string.item_school_system_import),
-                        desc = stringResource(Res.string.desc_school_import_quick),
-                        onClick = { onNavigate(Destination.SchoolSelectionListScreen) }
                     )
                 }
             }

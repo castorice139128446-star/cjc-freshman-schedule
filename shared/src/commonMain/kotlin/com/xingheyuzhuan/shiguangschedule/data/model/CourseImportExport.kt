@@ -64,7 +64,8 @@ object CourseImportExport {
         val semesterTotalWeeks: Int = 20,
         val defaultClassDuration: Int = 45,
         val defaultBreakDuration: Int = 10,
-        val firstDayOfWeek: Int = 1
+        val firstDayOfWeek: Int = 1,
+        val showWeekends: Boolean? = null
     )
 
     // 导入时使用的 JSON 模型

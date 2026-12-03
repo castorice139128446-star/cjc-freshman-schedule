@@ -42,10 +42,15 @@ fun CourseBlock(
     style: ScheduleGridStyleComposed,
     timeSlots: List<TimeSlot>,
     modifier: Modifier = Modifier,
+    /** 该课所在日期是节假日：用与非本周课程相同的遮罩样式标识 */
+    isHoliday: Boolean = false,
     isFloating: Boolean = false // 标记当前块是否处于长按选中/悬浮状态
 ) {
     val course = courseWrapper.course
     val isDarkTheme = LocalIsDarkTheme.current
+
+    // 节假日与非本周课程共用同一种「淡化」样式：半透明遮罩 + 对角斜线
+    val demoted = isVisualDemoted || isHoliday
 
     // 颜色适配
     val colorIndex = course.colorInt.takeIf { it in style.courseColorMaps.indices }
@@ -60,34 +65,20 @@ fun CourseBlock(
     val textColor = style.courseTextColor ?: MaterialTheme.colorScheme.onSurface
 
     // 字体大小
-    val s13 = (13 * style.fontScale).sp
-    val s10 = (10 * style.fontScale).sp
+    // 课名 13→11、时间/教室 10→9：手机上一列只有 40~55dp 宽，
+    // 13sp 的中文一行只放得下 2~3 个字，缩一点才能多显示几个字。
+    val s13 = (11 * style.fontScale).sp
+    val s10 = (9 * style.fontScale).sp
 
-    // 核心分支逻辑：判断 24小时模式 与 节次模式 的时间文本渲染
+    // 课块上的时间文字：每节课都显示自己的真实起止时间。
+    // 优先用课程自带的自定义时间；老数据没有自定义时间时，
+    // 退化为「该课起始节次对应作息槽的起止时间」（用 ?: 兜底，startSection 可能为 null）。
     val customStartTime = course.customStartTime
     val customEndTime = course.customEndTime
     val customTimeString = if (customStartTime != null && customEndTime != null) "$customStartTime - $customEndTime" else null
-    val isCustomTimeCourse = customTimeString != null
 
-    val timeTextToShow = if (style.scheduleMode == ScheduleModeProto.TIME_24H_MODE) {
-        // 24小时绝对时间轴模式：全部课程都显示起止时间
-        if (isCustomTimeCourse) {
-            customTimeString
-        } else {
-            val startSlot = timeSlots.find { it.number == course.startSection }
-            val endSlot = timeSlots.find { it.number == course.endSection }
-            if (startSlot != null && endSlot != null) "${startSlot.startTime} - ${endSlot.endTime}" else null
-        }
-    } else {
-        // 传统节次模式：只有自定义课程显示起止时间；普通节次课程只有在开启展示开始时间时才显示开始时间
-        if (isCustomTimeCourse) {
-            customTimeString
-        } else if (style.showStartTime) {
-            timeSlots.find { it.number == course.startSection }?.startTime
-        } else {
-            null
-        }
-    }
+    val timeTextToShow = customTimeString
+        ?: timeSlots.find { it.number == course.startSection }?.let { "${it.startTime} - ${it.endTime}" }
 
     // 边框样式配置
     val borderColor = if (isFloating) Color(0xFF2196F3) else MaterialTheme.colorScheme.outline
@@ -162,7 +153,9 @@ fun CourseBlock(
                 style = TextStyle(lineHeight = 1.2.em)
             )
 
-            if (!style.hideTeacher) {
+            // 课表上只显示课程名和地点，不显示任课教师（老师详情点击课程块后可见）
+            val hideTeacherOnGrid = true
+            if (!hideTeacherOnGrid && !style.hideTeacher) {
                 val teacher = course.teacher
                 if (teacher.isNotBlank()) {
                     Text(text = teacher, fontSize = s10, color = textColor, textAlign = textAlign, overflow = TextOverflow.Ellipsis, style = TextStyle(lineHeight = 1.em))
@@ -178,8 +171,9 @@ fun CourseBlock(
             }
         }
 
-        // 当单课不是当前周时，进行干净的全局遮罩染色与虚化斜线绘制
-        if (isVisualDemoted && !isFloating) {
+        // 当单课不是当前周、或当天是节假日时，套用既有的「淡化」模板：
+        // 半透明遮罩 + 对角斜线（与非本周课程完全同一套样式）。
+        if (demoted && !isFloating) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -190,7 +184,8 @@ fun CourseBlock(
                         val brush = Brush.linearGradient(
                             0.0f to stripeColor, 0.45f to stripeColor,
                             0.55f to Color.Transparent, 1.0f to Color.Transparent,
-                            start = Offset(0f, 0f), end = Offset(stripeWidth, stripeWidth), tileMode = TileMode.Repeated
+                            start = Offset(0f, 0f), end = Offset(stripeWidth, stripeWidth),
+                            tileMode = TileMode.Repeated
                         )
                         drawRect(brush = brush)
                     }

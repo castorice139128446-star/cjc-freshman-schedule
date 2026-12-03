@@ -25,6 +25,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -95,7 +96,11 @@ private data class CourseDetailUIModel(
 fun CourseDetailBottomSheet(
     block: MergedCourseBlock,
     onDismissRequest: () -> Unit,
-    onEditClick: (String) -> Unit
+    onEditClick: (String) -> Unit,
+    /** 该日期被标记为节假日时，提供「取消节假日」入口 */
+    onCancelHoliday: (() -> Unit)? = null,
+    /** 该日期不是节假日时，提供「标为节假日」入口 */
+    onMarkHoliday: (() -> Unit)? = null
 ) {
     val rawCoursesList = remember(block) {
         block.clusterCourses.ifEmpty { block.courses }
@@ -221,7 +226,9 @@ fun CourseDetailBottomSheet(
                             noteIcon = noteIcon,
                             editIcon = editIcon,
                             editA11yText = editA11yText,
-                            onEditClick = onEditClick
+                            onEditClick = onEditClick,
+                            onCancelHoliday = onCancelHoliday,
+                            onMarkHoliday = onMarkHoliday
                         )
                     }
                 }
@@ -347,7 +354,11 @@ private fun CourseDetailItemContent(
     noteIcon: ImageVector,
     editIcon: ImageVector,
     editA11yText: String,
-    onEditClick: (String) -> Unit
+    onEditClick: (String) -> Unit,
+    /** 有值时显示「取消节假日」（当前是节假日） */
+    onCancelHoliday: (() -> Unit)? = null,
+    /** 有值时显示「标为节假日」（当前不是节假日） */
+    onMarkHoliday: (() -> Unit)? = null
 ) {
     Box(
         modifier = Modifier
@@ -387,6 +398,23 @@ private fun CourseDetailItemContent(
 
             if (!model.remark.isNullOrBlank()) {
                 DetailItem(noteIcon, model.remark)
+            }
+
+            // 节假日标记：在详情里可直接取消／添加（作用于**这一整天**）
+            if (onCancelHoliday != null) {
+                TextButton(
+                    onClick = onCancelHoliday,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("取消本日节假日（当天所有课恢复为正常上课）")
+                }
+            } else if (onMarkHoliday != null) {
+                TextButton(
+                    onClick = onMarkHoliday,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("标为本日节假日（当天所有课淡化显示）")
+                }
             }
         }
 

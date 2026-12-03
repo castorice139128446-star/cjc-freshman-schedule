@@ -1,18 +1,24 @@
 package com.xingheyuzhuan.shiguangschedule.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -53,11 +59,15 @@ import org.koin.compose.viewmodel.koinViewModel
 import shiguangschedule.shared.generated.resources.Res
 import shiguangschedule.shared.generated.resources.action_cancel
 import shiguangschedule.shared.generated.resources.action_confirm
+import shiguangschedule.shared.generated.resources.action_import_schedule
+import shiguangschedule.shared.generated.resources.arrow_forward_24px
 import shiguangschedule.shared.generated.resources.chevron_right_24px
 import shiguangschedule.shared.generated.resources.date_format_year_month_day
 import shiguangschedule.shared.generated.resources.day_of_week_monday
 import shiguangschedule.shared.generated.resources.day_of_week_sunday
 import shiguangschedule.shared.generated.resources.desc_course_conversion
+import shiguangschedule.shared.generated.resources.desc_import_schedule_banner
+import shiguangschedule.shared.generated.resources.download_24px
 import shiguangschedule.shared.generated.resources.desc_course_management
 import shiguangschedule.shared.generated.resources.desc_current_week_manual
 import shiguangschedule.shared.generated.resources.desc_first_day_of_week
@@ -165,6 +175,10 @@ fun SettingsScreen(
                 )
             ) {
                 item {
+                    // 第一行：醒目「导入课表」入口
+                    ImportScheduleBanner(onClick = { onNavigate(Destination.CourseTableConversion) })
+                }
+                item {
                     GeneralSettingsSection(
                         showNonCurrentWeek = appSettings.showNonCurrentWeekCourses,
                         onShowNonCurrentWeekChanged = { isChecked -> viewModel.onShowNonCurrentWeekChanged(isChecked) },
@@ -237,6 +251,75 @@ fun SettingsScreen(
                     }
                 )
             }
+        }
+    }
+}
+
+/**
+ * 通用设置卡片
+ */
+/**
+ * 「我的」页顶部醒目入口：导入课表。
+ * 使用主色填充卡片，作为页面第一行，方便一眼看到并直接进入导入流程。
+ */
+@Composable
+private fun ImportScheduleBanner(onClick: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() },
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        ),
+        shape = RoundedCornerShape(20.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(
+                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.18f),
+                        RoundedCornerShape(12.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = vectorResource(Res.drawable.download_24px),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(Res.string.action_import_schedule),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = stringResource(Res.string.desc_import_schedule_banner),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                )
+            }
+
+            Icon(
+                imageVector = vectorResource(Res.drawable.arrow_forward_24px),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }

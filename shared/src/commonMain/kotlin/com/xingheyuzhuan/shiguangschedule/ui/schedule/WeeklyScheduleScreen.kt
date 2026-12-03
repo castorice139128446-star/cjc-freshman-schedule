@@ -37,7 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.LayoutDirection
@@ -49,7 +53,10 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleModeProto
 import com.xingheyuzhuan.shiguangschedule.navigation.AddEditCourseChannel
 import com.xingheyuzhuan.shiguangschedule.navigation.PresetCourseData
+import com.xingheyuzhuan.shiguangschedule.tool.buildScheduleImageFileName
+import com.xingheyuzhuan.shiguangschedule.tool.saveImageToCache
 import com.xingheyuzhuan.shiguangschedule.ui.components.CourseTablePickerDialog
+import com.xingheyuzhuan.shiguangschedule.ui.components.ShareDialog
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.CourseDetailBottomSheet
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.FloatingCourseBar
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.ScheduleGrid
@@ -58,6 +65,7 @@ import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.ScheduleGridSty
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.ScheduleGridViewState
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.WeekSelectorBottomSheet
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.rememberScheduleGridState
+import com.xingheyuzhuan.shiguangschedule.ui.components.NextClassBar
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
@@ -74,6 +82,7 @@ import shiguangschedule.shared.generated.resources.Res
 import shiguangschedule.shared.generated.resources.action_select_table
 import shiguangschedule.shared.generated.resources.arrow_drop_down_24px
 import shiguangschedule.shared.generated.resources.format_week_display
+import shiguangschedule.shared.generated.resources.image_24px
 import shiguangschedule.shared.generated.resources.snackbar_add_course_within_semester
 import shiguangschedule.shared.generated.resources.swap_horiz_24px
 import shiguangschedule.shared.generated.resources.title_current_week
@@ -88,6 +97,8 @@ private const val INFINITE_PAGER_CENTER = Int.MAX_VALUE / 2
 @Composable
 fun WeeklyScheduleScreen(
     onNavigate: (Destination) -> Unit,
+    /** 压栈式跳转：返回键能退回本页（用于倒计时条跳今日课表） */
+    onNavigatePushed: (Destination) -> Unit = onNavigate,
     onBack: () -> Unit,
     onNavHideFractionChanged: (Float) -> Unit = {},
     viewModel: WeeklyScheduleViewModel = koinViewModel()
@@ -114,6 +125,10 @@ fun WeeklyScheduleScreen(
         return current
     }
 
+    // 当前课表页的起始日期（按 firstDayOfWeek 对齐，不一定是周一）。
+    // 节假日判断/取消都依赖它，必须与界面上真实显示的日期一致。
+    var currentPageStartDate by remember { mutableStateOf<LocalDate?>(null) }
+
     LaunchedEffect(pagerState.currentPage, uiState.firstDayOfWeek) {
         snapshotFlow { pagerState.currentPage }
             .distinctUntilChanged()
@@ -122,6 +137,7 @@ fun WeeklyScheduleScreen(
                 val firstDay = DayOfWeek(uiState.firstDayOfWeek)
                 val thisMonday = getPreviousOrSameDay(today, firstDay)
                 val targetMonday = thisMonday.plus(offsetWeeks * 7, DateTimeUnit.DAY)
+                currentPageStartDate = targetMonday
                 viewModel.updatePagerDate(targetMonday)
             }
     }
@@ -186,6 +202,37 @@ fun WeeklyScheduleScreen(
     val systemNavigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dynamicBottomOffset = systemNavigationBarInset + (88.dp * (1f - navHideFraction))
 
+    // 用于「课表导出为图片」：
+    // 当前可见页会把自己的捕获函数注册进来（必须按页区分，见下方 ScheduleGrid 处的说明）
+    val exportScope = rememberCoroutineScope()
+    var pageCapture by remember { mutableStateOf<suspend () -> ImageBitmap?>({ null }) }
+    var exportSharePath by remember { mutableStateOf<String?>(null) }
+
+    // 导出当前课表为 PNG，并弹出分享
+    val onExportImage: () -> Unit = {
+        exportScope.launch {
+            try {
+                val capture = pageCapture
+                val bitmap = capture.invoke()
+                if (bitmap == null) {
+                    snackbarHostState.showSnackbar("课表还没准备好，请稍后再试")
+                    return@launch
+                }
+                val fileName = buildScheduleImageFileName(
+                    weekLabel = uiState.weekIndexInPager?.let { "第${it}周" }
+                )
+                val path = saveImageToCache(bitmap, fileName)
+                if (path != null) {
+                    exportSharePath = path
+                } else {
+                    snackbarHostState.showSnackbar("图片保存失败，请重试")
+                }
+            } catch (e: Exception) {
+                snackbarHostState.showSnackbar("导出失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         if (composedStyle.backgroundImagePath.isNotEmpty()) {
             AsyncImage(
@@ -233,6 +280,13 @@ fun WeeklyScheduleScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = onExportImage) {
+                            Icon(
+                                imageVector = vectorResource(Res.drawable.image_24px),
+                                contentDescription = "导出为图片",
+                                tint = customTextColor
+                            )
+                        }
                         IconButton(onClick = { showTableSwitcher = true }) {
                             Icon(
                                 imageVector = vectorResource(Res.drawable.swap_horiz_24px),
@@ -256,18 +310,31 @@ fun WeeklyScheduleScreen(
             }
         ) { scaffoldInnerPadding ->
 
-            HorizontalPager(
-                state = pagerState,
+            Column(
                 modifier = Modifier
+                    .fillMaxSize()
                     .padding(
                         start = scaffoldInnerPadding.calculateStartPadding(LayoutDirection.Ltr),
                         top = scaffoldInnerPadding.calculateTopPadding(),
                         end = scaffoldInnerPadding.calculateEndPadding(LayoutDirection.Ltr)
                     )
-                    .fillMaxSize(),
-                beyondViewportPageCount = 1,
-                userScrollEnabled = !isGridHolding
-            ) { pageIndex ->
+            ) {
+                // 顶部「下一节课」提示条（只占一行，不遮挡课表）
+                NextClassBar(
+                    // 始终用「今天的课」：滑到别的周时倒计时不应该跟着变
+                    courses = uiState.todayMergedCourses,
+                    timeSlots = uiState.timeSlots,
+                    isHoliday = uiState.todayIsHoliday,
+                    // 用压栈式跳转，否则进了今日课表就退不回课表页
+                    onClick = { onNavigatePushed(Destination.TodaySchedule) }
+                )
+
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    beyondViewportPageCount = 1,
+                    userScrollEnabled = !isGridHolding
+                ) { pageIndex ->
 
                 val pageMondayDate = remember(pageIndex, uiState.firstDayOfWeek) {
                     val offsetWeeks = (pageIndex - INFINITE_PAGER_CENTER).toLong()
@@ -293,6 +360,11 @@ fun WeeklyScheduleScreen(
                     weekDates.indexOf(today)
                 }
 
+                // 这一页每天的完整日期（yyyy-MM-dd，按列显示顺序），用于判断节假日
+                val pageFullDates = remember(pageMondayDate) {
+                    (0..6).map { i -> pageMondayDate.plus(i.toLong(), DateTimeUnit.DAY).toString() }
+                }
+
                 val pageCourses = uiState.courseCache[pageMondayDate.toString()] ?: emptyList()
                 val gridState = rememberScheduleGridState(gridScrollState = gridScrollState)
 
@@ -314,7 +386,9 @@ fun WeeklyScheduleScreen(
                         showWeekends = uiState.showWeekends,
                         todayIndex = pageTodayIndex,
                         firstDayOfWeek = uiState.firstDayOfWeek,
-                        currentSectionIndex = if (pageTodayIndex >= 0) uiState.currentSectionIndex else -1
+                        currentSectionIndex = if (pageTodayIndex >= 0) uiState.currentSectionIndex else -1,
+                        fullDates = pageFullDates,
+                        holidayDates = uiState.skippedDates
                     )
                 }
 
@@ -450,13 +524,31 @@ fun WeeklyScheduleScreen(
                     }
                 }
 
-                ScheduleGrid(
-                    state = gridState,
-                    viewState = gridViewState,
-                    actions = gridActions,
-                    style = composedStyle,
-                    modifier = Modifier.padding(bottom = systemNavigationBarInset)
-                )
+                // 录制当前页课表，用于「导出为图片」。
+                // 注意：必须「每页一个 GraphicsLayer」——HorizontalPager 会同时渲染相邻页，
+                // 共用一个 Layer 会导致两页互相覆盖，滑动时课表会整片消失。
+                val pageGraphicsLayer = rememberGraphicsLayer()
+                // 当前页把捕获函数注册进去；切页时由新页面覆盖
+                LaunchedEffect(pageGraphicsLayer, pagerState.currentPage, pageIndex) {
+                    if (pagerState.currentPage == pageIndex) {
+                        pageCapture = { pageGraphicsLayer.toImageBitmap() }
+                    }
+                }
+                Box(
+                    modifier = Modifier.fillMaxSize().drawWithContent {
+                        pageGraphicsLayer.record { this@drawWithContent.drawContent() }
+                        drawLayer(pageGraphicsLayer)
+                    }
+                ) {
+                    ScheduleGrid(
+                        state = gridState,
+                        viewState = gridViewState,
+                        actions = gridActions,
+                        style = composedStyle,
+                        modifier = Modifier.padding(bottom = systemNavigationBarInset)
+                    )
+                }
+                }
             }
         }
 
@@ -501,13 +593,46 @@ fun WeeklyScheduleScreen(
 
     // 课程详情弹窗
     if (selectedBlockForDetail != null) {
+        val selectedBlock = selectedBlockForDetail!!
+        // 缓存的 block 不带节假日标记（标记在渲染层按列日期算），
+        // 所以这里按「点击的课程 + 当前页起始日」重新算一次，
+        // 否则详情里的「取消节假日」按钮永远不显示。
+        val selectedDate: String? = currentPageStartDate?.let { start ->
+            val firstDay = uiState.firstDayOfWeek
+            val offset = ((selectedBlock.day - firstDay) + 7) % 7
+            start.plus(offset.toLong(), DateTimeUnit.DAY).toString()
+        }
+        val selectedIsHoliday = selectedDate != null && uiState.skippedDates.contains(selectedDate)
+
         CourseDetailBottomSheet(
-            block = selectedBlockForDetail!!,
+            block = selectedBlock,
             onDismissRequest = { selectedBlockForDetail = null },
             onEditClick = { courseId ->
                 selectedBlockForDetail = null
                 onNavigate(Destination.AddEditCourse(courseId = courseId))
-            }
+            },
+            onCancelHoliday = if (selectedIsHoliday) {
+                {
+                    // 取消的是「这一整天」，该日期下所有课一起恢复
+                    viewModel.cancelHolidayFor(selectedBlock, currentPageStartDate!!)
+                    selectedBlockForDetail = null
+                }
+            } else null,
+            onMarkHoliday = if (!selectedIsHoliday) {
+                {
+                    viewModel.markHolidayFor(selectedBlock, currentPageStartDate!!)
+                    selectedBlockForDetail = null
+                }
+            } else null
+        )
+    }
+
+    // 课表导出为图片后：提示保存成功并可分享
+    exportSharePath?.let { path ->
+        ShareDialog(
+            filePath = path,
+            mimeType = "image/png",
+            onDismiss = { exportSharePath = null }
         )
     }
 }

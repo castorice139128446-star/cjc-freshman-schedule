@@ -41,7 +41,7 @@ data class ScheduleGridStyle(
     val hideDateUnderDay: Boolean = false,
     val showStartTime: Boolean = false,
     val hideLocation: Boolean = false,
-    val hideTeacher: Boolean = false,
+    val hideTeacher: Boolean = true,
     val removeLocationAt: Boolean = false,
     val textAlignCenterHorizontal: Boolean = false,
     val textAlignCenterVertical: Boolean = false,
@@ -70,19 +70,24 @@ data class ScheduleGridStyle(
         val DEFAULT_BLOCK_ALPHA = 1f
         val DEFAULT_FONT_SCALE = 1f
 
+        /**
+         * 默认配色池。
+         *
+         * 共 10 组「浅色 / 深色同色系」配色：浅色给浅色模式，深色给深色模式，
+         * 两者保持同一色系，切换主题时同一门课不会变色。
+         * 顺序即课程 `colorInt` 的索引，调整顺序会改变已有课程的配色，非必要不要重排。
+         */
         val DEFAULT_COLOR_MAPS = listOf(
-            DualColor(light = Color(0xFFFFCC99), dark = Color(0xFF663300)),
-            DualColor(light = Color(0xFFFFE699), dark = Color(0xFF664D00)),
-            DualColor(light = Color(0xFFE6FF99), dark = Color(0xFF4D6600)),
-            DualColor(light = Color(0xFFCCFF99), dark = Color(0xFF336600)),
-            DualColor(light = Color(0xFF99FFB3), dark = Color(0xFF00661A)),
-            DualColor(light = Color(0xFF99FFE6), dark = Color(0xFF00664D)),
-            DualColor(light = Color(0xFF99FFFF), dark = Color(0xFF006666)),
-            DualColor(light = Color(0xFF99E6FF), dark = Color(0xFF004D66)),
-            DualColor(light = Color(0xFFB399FF), dark = Color(0xFF1A0066)),
-            DualColor(light = Color(0xFFFF99E6), dark = Color(0xFF66004D)),
-            DualColor(light = Color(0xFFFF99CC), dark = Color(0xFF660033)),
-            DualColor(light = Color(0xFFFF99B3), dark = Color(0xFF66001A)),
+            DualColor(light = Color(0xFFFF66C0), dark = Color(0xFF663300)), // 亮粉
+            DualColor(light = Color(0xFFFF2727), dark = Color(0xFF664D00)), // 正红
+            DualColor(light = Color(0xFF4FE6FF), dark = Color(0xFF6B2E14)), // 天青
+            DualColor(light = Color(0xFFF2FF0D), dark = Color(0xFF6E3A00)), // 柠檬黄
+            DualColor(light = Color(0xFF6774FF), dark = Color(0xFF660000)), // 蓝紫
+            DualColor(light = Color(0xFFE981FF), dark = Color(0xFF66003A)), // 淡紫
+            DualColor(light = Color(0xFF5EFF92), dark = Color(0xFF4D6600)), // 薄荷绿
+            DualColor(light = Color(0xFFB3FF0E), dark = Color(0xFF336600)), // 黄绿
+            DualColor(light = Color(0xFFF2C83C), dark = Color(0xFF3A5A20)), // 芥末黄
+            DualColor(light = Color(0xFFFFCC99), dark = Color(0xFF663300)), // 橙
         )
 
         /**
@@ -103,7 +108,7 @@ data class ScheduleGridStyle(
             hideDateUnderDay = false,
             showStartTime = false,
             hideLocation = false,
-            hideTeacher = false,
+            hideTeacher = true,
             removeLocationAt = false,
             textAlignCenterHorizontal = false,
             textAlignCenterVertical = false,

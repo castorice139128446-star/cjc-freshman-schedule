@@ -1,6 +1,6 @@
 <resources>
     <!-- 應用基礎資訊 -->
-    <string name="app_name">拾光課程表</string>
+    <string name="app_name">牢大课程表</string>
     
     <!-- 通用按鈕和提示資訊 -->
     <string name="action_confirm">確定</string>
@@ -324,8 +324,6 @@
     <string name="item_github_repo">本專案GitHub倉庫</string>
     <string name="item_open_source_licenses">檢視開放原始碼授權</string>
     <string name="title_open_source_licenses">開放原始碼授權</string>
-    <string name="item_update_repo">更新教務適配倉庫</string>
-    <string name="item_contributors">貢獻者清單</string>
     <string name="label_version_prefix">版本: %1$s</string>
     <string name="default_app_name">未知應用程式</string>
     <string name="item_check_software_update">檢查軟體更新</string>
@@ -402,7 +400,7 @@
     <string name="item_devtools_debug">DevTools 網頁除錯</string>
     <string name="a11y_devtools">DevTools</string>
     <string name="toast_devtools_enabled_format">DevTools 網頁除錯 %1$s。</string>
-    <string name="text_import_guide">請登入教務系統後切換到有課表顯示的頁面再點選匯入課程，點選右上角的更多檢視其他選項</string>
+    <string name="text_import_guide">點「培養管理」，再點「我的課表」，再點「學期理論課表」，然後執行匯入</string>
     <string name="action_execute_import">執行匯入</string>
     <string name="toast_no_script_manual_import">該適配器沒有指令碼，請手動匯入。</string>
     <string name="dialog_title_select_table_for_import">選擇一個課表以匯入課程</string>
@@ -429,7 +427,6 @@
     <string name="a11y_contributor_avatar">貢獻者頭像: %1$s</string>
     
     <!-- 教務適配倉庫 -->
-    <string name="title_update_repo_screen">更新教務適配倉庫</string>
     <string name="label_select_repo">選擇倉庫</string>
     <string name="text_select_repo_hint">請選擇倉庫</string>
     <string name="action_update">更新</string>
@@ -604,4 +601,22 @@
     <string name="schedule_type_combo">組合作息</string>
     <string name="desc_schedule_management">支援公共作息與組合作息</string>
     <string name="action_apply_to_all_schemes">套用到所有方案</string>
+    <string name="action_export_color_scheme">匯出配色</string>
+    <string name="action_import_color_scheme">匯入配色</string>
+    <string name="dialog_title_export_color_scheme">匯出配色方案</string>
+    <string name="dialog_msg_export_color_scheme">把下面這段程式碼傳給同學，他貼到「匯入配色」就能得到和你完全一樣的配色。</string>
+    <string name="dialog_title_import_color_scheme">匯入配色方案</string>
+    <string name="dialog_msg_import_color_scheme">貼上同學傳給你的配色程式碼，確認後會整體取代目前配色。</string>
+    <string name="toast_color_scheme_copied">配色程式碼已複製</string>
+    <string name="toast_color_scheme_applied">已套用配色（%1$d 種顏色）</string>
+    <string name="error_color_scheme_empty">請先貼上配色程式碼</string>
+    <string name="error_color_scheme_bad_format">程式碼格式不對，請確認完整複製</string>
+    <string name="error_color_scheme_bad_checksum">程式碼驗證失敗，可能複製時漏字或多字</string>
+    <string name="toast_auto_import_guide">點「培養管理」，再點「我的課表」，再點「學期理論課表」，然後執行匯入</string>
+    <string name="action_add_color">增加顏色</string>
+    <string name="action_remove_color">刪除顏色</string>
+    <string name="hint_color_count_and_edit">目前 %1$d 種配色，點色塊可單獨調整</string>
+    <string name="import_semester_title">選擇開學日期</string>
+    <string name="import_semester_description">「%1$s」已匯入。請選擇第一週的開學日期，用於計算課表週次。取消將保留目前日期。</string>
+    <string name="import_semester_save_failed">日期儲存失敗，請重試。</string>
 </resources>

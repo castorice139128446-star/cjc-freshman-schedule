@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.xingheyuzhuan.shiguangschedule.MainActivity
 import com.xingheyuzhuan.shiguangschedule.R
+import com.xingheyuzhuan.shiguangschedule.widget.WidgetCountdown
 import com.xingheyuzhuan.shiguangschedule.widget.WidgetSnapshot
 import java.time.LocalDate
 import java.time.LocalTime
@@ -57,7 +58,13 @@ object TinyNativeRenderer {
 
             rv.setTextViewText(R.id.tv_course_name, nextCourse.name)
 
-            val timeText = "${nextCourse.start_time.take(5)} - ${nextCourse.end_time.take(5)}"
+            // 2x1 空间有限：这一行直接显示倒计时（比时间区间更有用）
+            val countdown = WidgetCountdown.suffix(nextCourse.start_time, nextCourse.end_time, now)
+            val timeText = if (countdown.isNotBlank()) {
+                countdown.removePrefix(" · ")
+            } else {
+                "${nextCourse.start_time.take(5)} - ${nextCourse.end_time.take(5)}"
+            }
             rv.setTextViewText(R.id.tv_course_time, timeText)
             rv.setTextViewText(R.id.tv_course_position, nextCourse.position)
 

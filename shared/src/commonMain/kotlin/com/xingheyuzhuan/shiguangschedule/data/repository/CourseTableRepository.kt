@@ -63,7 +63,7 @@ class CourseTableRepository(
 
         val defaultConfig = CourseTableConfig(
             courseTableId = tableId,
-            showWeekends = false,
+            showWeekends = true,
             semesterTotalWeeks = 20,
             firstDayOfWeek = 1
         )
@@ -379,18 +379,12 @@ class CourseTableRepository(
     }
 }
 
+// 昌吉学院作息时间（B 组：2/5/6/7 号楼、图书馆、园丁校区）：5 个大节，每个大节为连续的一段
+// （小节之间不休息，故按大节建行）。A 组的课由导入/迁移写入自定义时间，不依赖这里的预设。
 private val defaultTimeSlots = listOf(
-    TimeSlot(number = 1, startTime = "08:00", endTime = "08:45", timeTableId = "placeholder"),
-    TimeSlot(number = 2, startTime = "08:50", endTime = "09:35", timeTableId = "placeholder"),
-    TimeSlot(number = 3, startTime = "09:50", endTime = "10:35", timeTableId = "placeholder"),
-    TimeSlot(number = 4, startTime = "10:40", endTime = "11:25", timeTableId = "placeholder"),
-    TimeSlot(number = 5, startTime = "11:30", endTime = "12:15", timeTableId = "placeholder"),
-    TimeSlot(number = 6, startTime = "14:00", endTime = "14:45", timeTableId = "placeholder"),
-    TimeSlot(number = 7, startTime = "14:50", endTime = "15:35", timeTableId = "placeholder"),
-    TimeSlot(number = 8, startTime = "15:45", endTime = "16:30", timeTableId = "placeholder"),
-    TimeSlot(number = 9, startTime = "16:35", endTime = "17:20", timeTableId = "placeholder"),
-    TimeSlot(number = 10, startTime = "18:30", endTime = "19:15", timeTableId = "placeholder"),
-    TimeSlot(number = 11, startTime = "19:20", endTime = "20:05", timeTableId = "placeholder"),
-    TimeSlot(number = 12, startTime = "20:10", endTime = "20:55", timeTableId = "placeholder"),
-    TimeSlot(number = 13, startTime = "21:10", endTime = "21:55", timeTableId = "placeholder")
+    TimeSlot(number = 1, startTime = "10:00", endTime = "11:40", timeTableId = "placeholder"),
+    TimeSlot(number = 2, startTime = "12:00", endTime = "13:40", timeTableId = "placeholder"),
+    TimeSlot(number = 3, startTime = "16:00", endTime = "17:40", timeTableId = "placeholder"),
+    TimeSlot(number = 4, startTime = "18:00", endTime = "19:40", timeTableId = "placeholder"),
+    TimeSlot(number = 5, startTime = "20:30", endTime = "22:10", timeTableId = "placeholder")
 )

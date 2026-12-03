@@ -49,23 +49,29 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.xingheyuzhuan.shiguangschedule.data.model.DualColor
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.BorderTypeProto
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleModeProto
+import com.xingheyuzhuan.shiguangschedule.tool.ColorSchemeCodec
 import com.xingheyuzhuan.shiguangschedule.ui.components.AdvancedColorPicker
 import com.xingheyuzhuan.shiguangschedule.ui.components.ColorPickerConfig
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.MergedCourseBlock
@@ -85,17 +91,32 @@ import kotlinx.datetime.todayIn
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import shiguangschedule.shared.generated.resources.Res
+import shiguangschedule.shared.generated.resources.action_add_color
 import shiguangschedule.shared.generated.resources.action_cancel
 import shiguangschedule.shared.generated.resources.action_confirm
+import shiguangschedule.shared.generated.resources.action_copy
+import shiguangschedule.shared.generated.resources.action_export_color_scheme
+import shiguangschedule.shared.generated.resources.action_import_color_scheme
+import shiguangschedule.shared.generated.resources.action_remove_color
 import shiguangschedule.shared.generated.resources.action_reset
 import shiguangschedule.shared.generated.resources.action_reset_style
+import shiguangschedule.shared.generated.resources.hint_color_count_and_edit
 import shiguangschedule.shared.generated.resources.border_type_dashed
 import shiguangschedule.shared.generated.resources.border_type_solid
 import shiguangschedule.shared.generated.resources.check_24px
 import shiguangschedule.shared.generated.resources.desc_wallpaper_set
 import shiguangschedule.shared.generated.resources.desc_wallpaper_unset
+import shiguangschedule.shared.generated.resources.dialog_msg_export_color_scheme
+import shiguangschedule.shared.generated.resources.dialog_msg_import_color_scheme
 import shiguangschedule.shared.generated.resources.dialog_reset_message
 import shiguangschedule.shared.generated.resources.dialog_reset_title
+import shiguangschedule.shared.generated.resources.dialog_title_export_color_scheme
+import shiguangschedule.shared.generated.resources.dialog_title_import_color_scheme
+import shiguangschedule.shared.generated.resources.error_color_scheme_bad_checksum
+import shiguangschedule.shared.generated.resources.error_color_scheme_bad_format
+import shiguangschedule.shared.generated.resources.error_color_scheme_empty
+import shiguangschedule.shared.generated.resources.toast_color_scheme_applied
+import shiguangschedule.shared.generated.resources.toast_color_scheme_copied
 import shiguangschedule.shared.generated.resources.format_week_display
 import shiguangschedule.shared.generated.resources.image_24px
 import shiguangschedule.shared.generated.resources.label_border_type
@@ -107,7 +128,6 @@ import shiguangschedule.shared.generated.resources.label_hide_date_under_day
 import shiguangschedule.shared.generated.resources.label_hide_grid_lines
 import shiguangschedule.shared.generated.resources.label_hide_location
 import shiguangschedule.shared.generated.resources.label_hide_section_time
-import shiguangschedule.shared.generated.resources.label_hide_teacher
 import shiguangschedule.shared.generated.resources.label_inner_padding
 import shiguangschedule.shared.generated.resources.label_none
 import shiguangschedule.shared.generated.resources.label_opacity
@@ -222,7 +242,7 @@ fun SettingsListContent(
         )
         StyleSwitchItem(stringResource(Res.string.label_show_start_time), currentStyle.showStartTime) { viewModel.updateShowStartTime(it) }
         StyleSwitchItem(stringResource(Res.string.label_hide_location), currentStyle.hideLocation) { viewModel.updateHideLocation(it) }
-        StyleSwitchItem(stringResource(Res.string.label_hide_teacher), currentStyle.hideTeacher) { viewModel.updateHideTeacher(it) }
+        // 课表固定不显示任课教师（详情点击后可见），故不提供该开关
         StyleSwitchItem(stringResource(Res.string.label_remove_location_at), currentStyle.removeLocationAt) { viewModel.updateRemoveLocationAt(it) }
         StyleSwitchItem(stringResource(Res.string.label_text_align_center_h), currentStyle.textAlignCenterHorizontal) { viewModel.updateTextAlignCenterHorizontal(it) }
         StyleSwitchItem(stringResource(Res.string.label_text_align_center_v), currentStyle.textAlignCenterVertical) { viewModel.updateTextAlignCenterVertical(it) }
@@ -239,6 +259,34 @@ fun SettingsListContent(
 
         Text(stringResource(Res.string.style_category_color_scheme), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 
+        // 增加 / 删除颜色槽位：点色块可细调颜色，这里负责增减数量
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(
+                onClick = { viewModel.appendColorSlot() },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(stringResource(Res.string.action_add_color))
+            }
+            OutlinedButton(
+                onClick = { viewModel.removeLastColorSlot() },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(stringResource(Res.string.action_remove_color))
+            }
+        }
+        Text(
+            text = stringResource(
+                Res.string.hint_color_count_and_edit,
+                currentStyle.courseColorMaps.size
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+        )
+
         ColorSchemeSection(
             title = stringResource(Res.string.title_light_color_pool),
             bgColor = lightColorScheme().surfaceContainerLow,
@@ -253,6 +301,173 @@ fun SettingsListContent(
             isDarkSection = true,
             colors = currentStyle.courseColorMaps.map { it.dark },
             onEditColor = { onPick( true, it) }
+        )
+
+        ColorSchemeShareSection(
+            colors = currentStyle.courseColorMaps,
+            onApply = { viewModel.applyColorScheme(it) }
+        )
+    }
+}
+
+/**
+ * 配色方案分享：导出成一段代码发给同学，同学粘贴代码即可得到相同配色。
+ */
+@Composable
+fun ColorSchemeShareSection(
+    colors: List<DualColor>,
+    onApply: (List<DualColor>) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+
+    // 预先取出所有文案：Compose Multiplatform 用 stringResource，不能用 Context.getString
+    val labelExport = stringResource(Res.string.action_export_color_scheme)
+    val labelImport = stringResource(Res.string.action_import_color_scheme)
+    val labelCopy = stringResource(Res.string.action_copy)
+    val labelConfirm = stringResource(Res.string.action_confirm)
+    val labelCancel = stringResource(Res.string.action_cancel)
+    val titleExport = stringResource(Res.string.dialog_title_export_color_scheme)
+    val msgExport = stringResource(Res.string.dialog_msg_export_color_scheme)
+    val titleImport = stringResource(Res.string.dialog_title_import_color_scheme)
+    val msgImport = stringResource(Res.string.dialog_msg_import_color_scheme)
+    val tipCopied = stringResource(Res.string.toast_color_scheme_copied)
+    val errEmpty = stringResource(Res.string.error_color_scheme_empty)
+    val errBadFormat = stringResource(Res.string.error_color_scheme_bad_format)
+    val errBadChecksum = stringResource(Res.string.error_color_scheme_bad_checksum)
+    // 带占位符的文案：运行时再替换数量，避免在点击回调里调用 stringResource
+    val appliedTemplate = stringResource(Res.string.toast_color_scheme_applied, 0)
+
+    var showExport by remember { mutableStateOf(false) }
+    var showImport by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
+    var importError by remember { mutableStateOf<String?>(null) }
+    var toastMessage by remember { mutableStateOf<String?>(null) }
+
+    val exportedCode = remember(colors) { ColorSchemeCodec.encode(colors) }
+
+    Spacer(Modifier.height(12.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedButton(
+            onClick = { showExport = true },
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(labelExport)
+        }
+        OutlinedButton(
+            onClick = {
+                importText = ""
+                importError = null
+                showImport = true
+            },
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(labelImport)
+        }
+    }
+
+    // 导出弹窗
+    if (showExport) {
+        AlertDialog(
+            onDismissRequest = { showExport = false },
+            title = { Text(titleExport) },
+            text = {
+                Column {
+                    Text(text = msgExport, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = exportedCode,
+                        onValueChange = {},
+                        readOnly = true,
+                        maxLines = 5,
+                        textStyle = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString(exportedCode))
+                    toastMessage = tipCopied
+                    showExport = false
+                }) { Text(labelCopy) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExport = false }) { Text(labelCancel) }
+            }
+        )
+    }
+
+    // 导入弹窗
+    if (showImport) {
+        AlertDialog(
+            onDismissRequest = { showImport = false },
+            title = { Text(titleImport) },
+            text = {
+                Column {
+                    Text(text = msgImport, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = importText,
+                        onValueChange = {
+                            importText = it
+                            importError = null
+                        },
+                        placeholder = { Text("LDCS1-…") },
+                        maxLines = 5,
+                        isError = importError != null,
+                        textStyle = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    importError?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when (val result = ColorSchemeCodec.decode(importText)) {
+                        is ColorSchemeCodec.DecodeResult.Success -> {
+                            onApply(result.colors)
+                            toastMessage = appliedTemplate.replace(
+                                "%1\$d",
+                                result.colors.size.toString()
+                            )
+                            showImport = false
+                        }
+
+                        ColorSchemeCodec.DecodeResult.Empty -> importError = errEmpty
+                        ColorSchemeCodec.DecodeResult.BadFormat -> importError = errBadFormat
+                        ColorSchemeCodec.DecodeResult.BadChecksum -> importError = errBadChecksum
+                        is ColorSchemeCodec.DecodeResult.BadColor -> importError = result.detail
+                    }
+                }) { Text(labelConfirm) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImport = false }) { Text(labelCancel) }
+            }
+        )
+    }
+
+    // 轻量提示（避免依赖 Android 的 Toast，跨平台一致）
+    toastMessage?.let { msg ->
+        LaunchedEffect(msg) {
+            delay(1800)
+            toastMessage = null
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = msg,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary
         )
     }
 }

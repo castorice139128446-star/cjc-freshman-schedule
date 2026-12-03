@@ -16,11 +16,11 @@ android {
     compileSdk = libs.versions.android.compileSdk.get().toInt()
 
     defaultConfig {
-        applicationId = "com.xingheyuzhuan.shiguangschedule"
+        applicationId = "com.cjc.schedule"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 35
-        versionName = "2.0.1"
+        versionCode = 130
+        versionName = "9.40"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -96,8 +96,7 @@ androidComponents {
                 it.filterType == FilterConfiguration.FilterType.ABI
             }?.identifier ?: "universal"
 
-            // 动态设置输出的 APK 文件名
-            output.outputFileName.set("shiguangschedule-v${versionName}-${abiFilter}-${buildType}.apk")
+            output.outputFileName.set("laoda-schedule-v${versionName}-${abiFilter}-${buildType}.apk")
         }
     }
 }

@@ -8,6 +8,7 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWithWeeks
 import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeSlot
 import com.xingheyuzhuan.shiguangschedule.data.model.DualColor
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.BorderTypeProto
+import com.xingheyuzhuan.shiguangschedule.data.model.ScheduleGridStyle
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleModeProto
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepository
@@ -277,6 +278,47 @@ class StyleSettingsViewModel(
 
         // 5. 调用 Repository 的 setCourseColorMaps 接口写回 DataStore
         styleRepository.setCourseColorMaps(updatedMaps)
+    }
+
+    /**
+     * 用一份导入的配色方案整体替换当前配色。
+     *
+     * 用于「粘贴同学的配色代码」：把对方导出的那组颜色原样应用过来。
+     */
+    fun applyColorScheme(colors: List<com.xingheyuzhuan.shiguangschedule.data.model.DualColor>) =
+        viewModelScope.launch {
+            if (colors.isEmpty()) return@launch
+            styleRepository.setCourseColorMaps(colors)
+        }
+
+    /** 配色池上限，避免无限增加后难以管理 */
+    private val maxColorSlots = 40
+
+    /**
+     * 在配色池末尾增加一个颜色槽位。
+     *
+     * 优先挑选默认配色池里**还没用过**的颜色，都用过了就按默认顺序循环取一个。
+     * 这样「加一个颜色」每次都能得到肉眼可分辨的新颜色。
+     */
+    fun appendColorSlot() = viewModelScope.launch {
+        val current = styleRepository.getStyleOnce().courseColorMaps
+        if (current.size >= maxColorSlots) return@launch
+
+        val defaults = ScheduleGridStyle.DEFAULT_COLOR_MAPS
+        if (defaults.isEmpty()) return@launch
+
+        val used = current.toSet()
+        val unused = defaults.firstOrNull { it !in used }
+        val next = unused ?: defaults[current.size % defaults.size]
+
+        styleRepository.setCourseColorMaps(current + next)
+    }
+
+    /** 删除最后一个颜色槽位（至少保留 1 个） */
+    fun removeLastColorSlot() = viewModelScope.launch {
+        val current = styleRepository.getStyleOnce().courseColorMaps
+        if (current.size <= 1) return@launch
+        styleRepository.setCourseColorMaps(current.dropLast(1))
     }
 
     private fun createDemoCourses(dummyTableId: String, is24HourMode: Boolean): List<MergedCourseBlock> {

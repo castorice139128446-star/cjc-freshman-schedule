@@ -61,4 +61,15 @@ class DataStoreModule {
             produceFile = { filesDir / "datastore" / "api_config.preferences_pb" }
         )
     }
+
+    /** 教务系统登录凭据（账号/密码密文），用于自动填充登录表单 */
+    @Single
+    @Named("Credential")
+    fun provideCredentialDataStore(
+        @Named("FilesDir") filesDir: Path
+    ): DataStore<Preferences> {
+        return PreferenceDataStoreFactory.createWithPath(
+            produceFile = { filesDir / "datastore" / "credential.preferences_pb" }
+        )
+    }
 }

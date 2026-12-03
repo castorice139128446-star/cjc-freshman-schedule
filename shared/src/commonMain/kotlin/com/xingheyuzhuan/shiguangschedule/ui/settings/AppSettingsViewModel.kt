@@ -9,12 +9,15 @@ import com.xingheyuzhuan.shiguangschedule.data.model.AppSettingsModel
 import com.xingheyuzhuan.shiguangschedule.data.model.AppThemeMode
 import com.xingheyuzhuan.shiguangschedule.data.model.StartScreen
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.CourseTableRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DayOfWeek
@@ -32,12 +35,15 @@ data class SettingsUiState(
     val appSettings: AppSettingsModel = AppSettingsModel(),
     val courseConfig: CourseTableConfig? = null,
     val currentWeek: Int? = null,
-    val isReady: Boolean = false
+    val isReady: Boolean = false,
+    /** 当前课表里是否有课程（用于判断是否是"还没导入过课表"的首次使用） */
+    val hasAnyCourses: Boolean = false
 )
 
 @KoinViewModel
 class SettingsViewModel(
-    private val appSettingsRepository: AppSettingsRepository
+    private val appSettingsRepository: AppSettingsRepository,
+    private val courseTableRepository: CourseTableRepository
 ) : ViewModel() {
 
     // 1. 基础配置流 (DataStore)
@@ -52,13 +58,30 @@ class SettingsViewModel(
     }
 
     /**
+     * 3. 「当前课表里有没有课程」流。
+     *
+     * 注意：首次启动时 seedDefaultData() 会自动建一个**空课表**，
+     * 所以不能靠"课表数量"判断是不是新用户，必须看里面有没有真正的课程。
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val hasAnyCoursesFlow = appSettingsFlow
+        .map { it.currentCourseTableId }
+        .distinctUntilChanged()
+        .flatMapLatest { tableId ->
+            if (tableId.isEmpty()) flowOf(false)
+            else courseTableRepository.getCoursesWithWeeksByTableId(tableId)
+                .map { it.isNotEmpty() }
+        }
+
+    /**
      * 核心优化：聚合 UI 状态流
      * 使用 combine 将多个异步源合并为一个原子包，消除状态裂缝
      */
     val uiState: StateFlow<SettingsUiState> = combine(
         appSettingsFlow,
-        courseTableConfigFlow
-    ) { settings, config ->
+        courseTableConfigFlow,
+        hasAnyCoursesFlow
+    ) { settings, config, hasCourses ->
         val week = if (config != null) {
             val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
             val rawWeek = appSettingsRepository.getWeekIndexAtDate(
@@ -73,7 +96,8 @@ class SettingsViewModel(
             appSettings = settings,
             courseConfig = config,
             currentWeek = week,
-            isReady = true
+            isReady = true,
+            hasAnyCourses = hasCourses
         )
     }.stateIn(
         scope = viewModelScope,

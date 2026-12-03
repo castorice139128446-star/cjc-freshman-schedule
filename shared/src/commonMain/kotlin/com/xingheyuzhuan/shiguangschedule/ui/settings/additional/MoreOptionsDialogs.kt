@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -13,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.xingheyuzhuan.shiguangschedule.data.model.StartScreen
+import com.xingheyuzhuan.shiguangschedule.tool.UpdateInstallState
+import com.xingheyuzhuan.shiguangschedule.tool.UpdatePermissionMessages
 import com.xingheyuzhuan.shiguangschedule.tool.UpdatePlatform
 import com.xingheyuzhuan.shiguangschedule.tool.UpdateStatus
 import org.jetbrains.compose.resources.stringResource
@@ -139,13 +143,22 @@ fun ChannelSelectionDialog(
 
 /**
  * 更新检查结果弹窗
+ *
+ * 支持应用内下载：点「下载更新」后原地显示进度，下完直接拉起系统安装器，
+ * 全程不需要跳浏览器。
  */
 @Composable
 fun UpdateResultDialog(
     showDialog: Boolean,
     updateStatus: UpdateStatus,
+    installState: UpdateInstallState = UpdateInstallState.Idle,
+    /** 是否正停在「等用户去授权安装」这一步：为 true 时弹窗显示「等待授权…」，不再要求用户点按钮 */
+    waitingInstallPermission: Boolean = false,
     onDismiss: () -> Unit,
-    onDownloadClick: (String) -> Unit
+    onDownloadClick: (String) -> Unit,
+    onInstallClick: () -> Unit = {},
+    onOpenInstallPermission: () -> Unit = {},
+    onRetryDownload: (String) -> Unit = {}
 ) {
     if (!showDialog || updateStatus is UpdateStatus.Idle || updateStatus is UpdateStatus.NotSupported) return
 
@@ -161,6 +174,21 @@ fun UpdateResultDialog(
                 }
             },
             confirmButton = {}
+        )
+        return
+    }
+
+    // 进入下载 / 安装阶段后，弹窗内容整体换成进度视图
+    if (updateStatus is UpdateStatus.Found && installState !is UpdateInstallState.Idle) {
+        UpdateInstallDialogContent(
+            versionName = updateStatus.versionName,
+            installState = installState,
+            targetUrl = updateStatus.targetUrl,
+            waitingInstallPermission = waitingInstallPermission,
+            onDismiss = onDismiss,
+            onInstallClick = onInstallClick,
+            onOpenInstallPermission = onOpenInstallPermission,
+            onRetryDownload = onRetryDownload
         )
         return
     }
@@ -185,6 +213,8 @@ fun UpdateResultDialog(
             stringResource(Res.string.label_error_message, updateStatus.message),
             null
         )
+        // Checking / Idle / NotSupported 已在上方提前 return，这里只是让 when 穷尽
+        else -> Triple("", "", null)
     }
 
     AlertDialog(
@@ -207,6 +237,143 @@ fun UpdateResultDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text(stringResource(if (updateStatus is UpdateStatus.Found) Res.string.action_cancel else Res.string.action_confirm))
+            }
+        }
+    )
+}
+
+/** 下载 / 安装阶段的弹窗内容 */
+@Composable
+private fun UpdateInstallDialogContent(
+    versionName: String,
+    installState: UpdateInstallState,
+    targetUrl: String,
+    waitingInstallPermission: Boolean,
+    onDismiss: () -> Unit,
+    onInstallClick: () -> Unit,
+    onOpenInstallPermission: () -> Unit,
+    onRetryDownload: (String) -> Unit
+) {
+    val dismissable = installState !is UpdateInstallState.Downloading
+
+    AlertDialog(
+        onDismissRequest = { if (dismissable) onDismiss() },
+        title = {
+            Text(
+                when (installState) {
+                    is UpdateInstallState.Downloading -> "正在下载更新"
+                    is UpdateInstallState.ReadyToInstall -> "下载完成"
+                    is UpdateInstallState.NeedInstallPermission ->
+                        if (waitingInstallPermission) "等待安装授权" else "还需要安装权限"
+                    is UpdateInstallState.Failed -> "下载失败"
+                    else -> "更新"
+                }
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                when (installState) {
+                    is UpdateInstallState.Downloading -> {
+                        val pct = installState.percent
+                        Text(
+                            text = versionName + if (pct >= 0) "　$pct%" else "",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        if (pct >= 0) {
+                            LinearProgressIndicator(
+                                progress = { pct / 100f },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "正在应用内下载，请勿关闭本页面…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    is UpdateInstallState.ReadyToInstall -> {
+                        Text(
+                            text = "$versionName 已下载完成，点击下方按钮即可安装。",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "安装时系统可能会再次询问，允许即可。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    is UpdateInstallState.NeedInstallPermission -> {
+                        if (waitingInstallPermission) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(24.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(16.dp))
+                                Text(
+                                    text = UpdatePermissionMessages.WAITING,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = UpdatePermissionMessages.AUTO_INSTALL_TIP,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Text(
+                                text = UpdatePermissionMessages.STILL_DENIED,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "$versionName 已下载完成，授权成功后会自动继续安装，无需重新下载。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    is UpdateInstallState.Failed -> {
+                        Text(
+                            text = installState.message,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+
+                    else -> {}
+                }
+            }
+        },
+        confirmButton = {
+            when (installState) {
+                is UpdateInstallState.ReadyToInstall -> {
+                    Button(onClick = onInstallClick) { Text("立即安装") }
+                }
+                is UpdateInstallState.NeedInstallPermission -> {
+                    // 等待授权期间不显示按钮（此刻系统授权页就在前台）；
+                    // 没授权返回时才给出手动重试入口
+                    if (!waitingInstallPermission) {
+                        Button(onClick = onOpenInstallPermission) { Text("去授权") }
+                    }
+                }
+                is UpdateInstallState.Failed -> {
+                    Button(onClick = { onRetryDownload(targetUrl) }) { Text("重试") }
+                }
+                else -> {}
+            }
+        },
+        dismissButton = {
+            if (dismissable) {
+                TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) }
             }
         }
     )

@@ -85,6 +85,12 @@ data class AppSettingsModel(
     /** 需要跳过的日期集合 (例如: "2024-03-15") */
     val skippedDates: Set<String> = emptySet(),
 
+    /**
+     * 上次从网络更新节假日信息的时间（Unix 毫秒）。
+     * 0 表示从未更新过。用于「每月自动更新一次」的判断。
+     */
+    val lastHolidayUpdateMillis: Long = 0L,
+
     /** 自动化模式的总开关 */
     val autoModeEnabled: Boolean = false,
 
@@ -129,6 +135,9 @@ data class AppSettingsModel(
         val KEY_REMINDER_ENABLED = booleanPreferencesKey("reminder_enabled")
         val KEY_REMIND_BEFORE_MINUTES = intPreferencesKey("remind_before_minutes")
         val KEY_SKIPPED_DATES = stringSetPreferencesKey("skipped_dates")
+
+    /** 上次更新节假日信息的时间戳（毫秒） */
+    val KEY_LAST_HOLIDAY_UPDATE = longPreferencesKey("last_holiday_update_millis")
         val KEY_AUTO_MODE_ENABLED = booleanPreferencesKey("auto_mode_enabled")
         val KEY_AUTO_CONTROL_MODE = stringPreferencesKey("auto_control_mode")
         val KEY_COMPAT_WEARABLE_SYNC = booleanPreferencesKey("compat_wearable_sync")
@@ -150,6 +159,7 @@ data class AppSettingsModel(
                 reminderEnabled = prefs[KEY_REMINDER_ENABLED] ?: d.reminderEnabled,
                 remindBeforeMinutes = prefs[KEY_REMIND_BEFORE_MINUTES] ?: d.remindBeforeMinutes,
                 skippedDates = prefs[KEY_SKIPPED_DATES] ?: d.skippedDates,
+            lastHolidayUpdateMillis = prefs[KEY_LAST_HOLIDAY_UPDATE] ?: d.lastHolidayUpdateMillis,
                 autoModeEnabled = prefs[KEY_AUTO_MODE_ENABLED] ?: d.autoModeEnabled,
                 autoControlMode = AutoControlMode.fromString(prefs[KEY_AUTO_CONTROL_MODE]),
                 compatWearableSync = prefs[KEY_COMPAT_WEARABLE_SYNC] ?: d.compatWearableSync,

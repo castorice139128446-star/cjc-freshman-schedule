@@ -78,8 +78,6 @@ import shiguangschedule.shared.generated.resources.search_hint_school
 import shiguangschedule.shared.generated.resources.text_no_adapter_for_category
 import shiguangschedule.shared.generated.resources.text_no_school_found
 import shiguangschedule.shared.generated.resources.title_select_school
-import shiguangschedule.shared.generated.resources.title_update_repo_screen
-import shiguangschedule.shared.generated.resources.update_24px
 
 /**
  * 学校选择主界面，包含搜索栏、分类 Tab 页签与学校索引列表。
@@ -206,18 +204,6 @@ fun SchoolSelectionListScreen(
                                 }
                             }
                         }
-                    }
-                }
-
-                if (!expanded) {
-                    IconButton(
-                        onClick = { onNavigate(Destination.UpdateRepo) },
-                        modifier = Modifier.padding(start = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = vectorResource(Res.drawable.update_24px),
-                            contentDescription = stringResource(Res.string.title_update_repo_screen)
-                        )
                     }
                 }
             }

@@ -9,6 +9,7 @@ import com.xingheyuzhuan.shiguangschedule.data.model.AppSettingsModel
 import com.xingheyuzhuan.shiguangschedule.data.model.ScheduleGridStyle
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.CourseTableRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.CourseConversionRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.TimeScheduleRepository
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.ScheduleGridStyleComposed.Companion.toComposedStyle
@@ -39,9 +40,14 @@ import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
+// 节次模式：单个大节「时间窗口」的最小时长（分钟）。
+// 某个大节只有一门课（或起止异常）时用它兜底，避免除零
+private const val MIN_SECTION_WINDOW_MINUTES = 45
+
 /**
  * 课表展示块：封装单次或冲突课程
- * startSection/endSection：逻辑节次偏移量（0.0 代表网格最顶端：第一节课顶部 / 或者是24小时模式下的 00:00）
+ * startSection/endSection：逻辑偏移量（0 基，0.0 = 网格最顶端 = 第 1 大节顶部 / 24 小时模式下的 00:00）。
+ * 节次模式下 = 行号 + 行内按真实时间比例（例如 0.77 = 第 1 大节窗口内 77% 的位置）
  */
 data class MergedCourseBlock(
     val day: Int,
@@ -50,17 +56,27 @@ data class MergedCourseBlock(
     val courses: List<CourseWithWeeks>,
     val needsProportionalRendering: Boolean = false,
     val isVisualDemoted: Boolean = false,
+    /** 该课所在日期是节假日（来自设置里的节假日信息） */
+    val isHoliday: Boolean = false,
     val nonActiveRanges: List<Pair<Float, Float>> = emptyList(),
-    val clusterCourses: List<CourseWithWeeks> = emptyList()
+    val clusterCourses: List<CourseWithWeeks> = emptyList(),
+    /** 该课所在大节的窗口起止（当天第几分钟），用于左列显示该大节的真实时间范围 */
+    val rowWindowStartMinutes: Int? = null,
+    val rowWindowEndMinutes: Int? = null
 )
 
 data class WeeklyScheduleUiState(
     val style: ScheduleGridStyle = ScheduleGridStyle(),
-    val showWeekends: Boolean = false,
+    val showWeekends: Boolean = true,
     val totalWeeks: Int = 20,
     val timeSlots: List<TimeSlot> = emptyList(),
     val courseCache: Map<String, List<MergedCourseBlock>> = emptyMap(),
     val currentMergedCourses: List<MergedCourseBlock> = emptyList(),
+    /**
+     * **今天的**课程（始终按今天算，与当前翻到第几周无关）。
+     * 顶部倒计时用它，避免用户划到别的周时倒计时跟着变。
+     */
+    val todayMergedCourses: List<MergedCourseBlock> = emptyList(),
     val isSemesterSet: Boolean = false,
     val semesterStartDate: LocalDate? = null,
     val firstDayOfWeek: Int = DayOfWeek.MONDAY.isoDayNumber,
@@ -69,6 +85,10 @@ data class WeeklyScheduleUiState(
     val pagerMondayDate: LocalDate = getTodayLocalDate().startOfWeek(DayOfWeek.MONDAY),
     val currentSectionIndex: Int = -1,
     val daysUntilStart: Long = 0,
+    /** 今天是否为节假日（节假日不提示倒计时） */
+    val todayIsHoliday: Boolean = false,
+    /** 设置里记录的节假日日期集合（yyyy-MM-dd），供课表按日期渲染淡化效果 */
+    val skippedDates: Set<String> = emptySet(),
     val floatingCourse: CourseWithWeeks? = null,
     val floatingSourceWeek: Int? = null
 )
@@ -81,6 +101,45 @@ private data class NormalizedCourse(
     val start: Float,
     val end: Float
 )
+
+/**
+ * 节次模式排版用的中间对象：
+ * [row] = 课程所属大节的行号（0 基，即「大节号 - 1」）；
+ * [minutes] = 该课的真实起止分钟（当天第几分钟），时间不可用时为 null
+ */
+private data class CourseTiming(
+    val row: Int,
+    val minutes: Pair<Int, Int>?
+)
+
+/** "HH:MM" → 当天第几分钟；格式不对返回 null */
+private fun parseMinuteOfDay(time: String?): Int? {
+    if (time.isNullOrBlank()) return null
+    val parsed = runCatching { LocalTime.parse(time.trim()) }.getOrNull() ?: return null
+    return parsed.hour * 60 + parsed.minute
+}
+
+/**
+ * 课程的真实起止分钟：优先自定义时间（错峰作息会给每门课写入 "HH:MM"），
+ * 否则按 startSection/endSection 查作息时间槽；拿不到或起止异常时返回 null
+ */
+private fun realMinutesOf(
+    customStart: String?,
+    customEnd: String?,
+    slotStart: String?,
+    slotEnd: String?
+): Pair<Int, Int>? {
+    val start: Int?
+    val end: Int?
+    if (customStart != null && customEnd != null) {
+        start = parseMinuteOfDay(customStart)
+        end = parseMinuteOfDay(customEnd)
+    } else {
+        start = parseMinuteOfDay(slotStart)
+        end = parseMinuteOfDay(slotEnd)
+    }
+    return if (start != null && end != null && end > start) start to end else null
+}
 
 /**
  * 辅助函数：获取当前系统时区的当前日期
@@ -121,7 +180,8 @@ class WeeklyScheduleViewModel(
     private val appSettingsRepository: AppSettingsRepository,
     private val courseTableRepository: CourseTableRepository,
     private val timeScheduleRepository: TimeScheduleRepository,
-    private val styleSettingsRepository: StyleSettingsRepository
+    private val styleSettingsRepository: StyleSettingsRepository,
+    private val courseConversionRepository: CourseConversionRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(WeeklyScheduleUiState())
@@ -171,42 +231,47 @@ class WeeklyScheduleViewModel(
         val mode = style.toComposedStyle().scheduleMode
 
         if (config != null && tableId.isNotEmpty()) {
-            val window = listOf(
-                date.minus(1, DateTimeUnit.WEEK),
-                date,
-                date.plus(1, DateTimeUnit.WEEK)
-            )
-
             val today = getTodayLocalDate()
             val currentWeekMonday = today.startOfWeek(DayOfWeek.MONDAY)
 
-            combine(window.map { day ->
-                val pageWeekNum = appSettingsRepository.getWeekIndexAtDate(
-                    targetDate = day,
-                    startDateStr = config.semesterStartDate,
-                    firstDayOfWeekInt = config.firstDayOfWeek
-                )
+            // 三周窗口（供左右翻页）+ **单独的今天**。
+            // 今天必须单独加进来：翻页只加载相邻三周，滑远之后缓存里就没今天了，
+            // 而顶部倒计时永远要按今天算。
+            val keys = (
+                listOf(
+                    date.minus(1, DateTimeUnit.WEEK),
+                    date,
+                    date.plus(1, DateTimeUnit.WEEK)
+                ) + currentWeekMonday
+                ).distinct()
 
-                val isWithinSemester = pageWeekNum != null && pageWeekNum in 1..config.semesterTotalWeeks
+                combine(keys.map { day ->
+                    val pageWeekNum = appSettingsRepository.getWeekIndexAtDate(
+                        targetDate = day,
+                        startDateStr = config.semesterStartDate,
+                        firstDayOfWeekInt = config.firstDayOfWeek
+                    )
 
-                val coursesFlow = if (settings.showNonCurrentWeekCourses && isWithinSemester) {
-                    courseTableRepository.getCoursesWithWeeksByTableId(tableId).map { allCourses ->
-                        allCourses.filter { cw ->
-                            cw.weeks.any { it.weekNumber >= pageWeekNum }
+                    val isWithinSemester = pageWeekNum != null && pageWeekNum in 1..config.semesterTotalWeeks
+
+                    val coursesFlow = if (settings.showNonCurrentWeekCourses && isWithinSemester) {
+                        courseTableRepository.getCoursesWithWeeksByTableId(tableId).map { allCourses ->
+                            allCourses.filter { cw ->
+                                cw.weeks.any { it.weekNumber >= pageWeekNum }
+                            }
                         }
+                    } else {
+                        courseTableRepository.getCoursesWithWeeksByDate(tableId, day, config)
                     }
-                } else {
-                    courseTableRepository.getCoursesWithWeeksByDate(tableId, day, config)
-                }
 
-                val isCurrentWeekWindow = day == currentWeekMonday
-                val targetDateForSlots = if (isCurrentWeekWindow) today else day
-                val daySlotsFlow = timeScheduleRepository.observeEffectiveTimeSlots(tableId, targetDateForSlots)
+                    val isCurrentWeekWindow = day == currentWeekMonday
+                    val targetDateForSlots = if (isCurrentWeekWindow) today else day
+                    val daySlotsFlow = timeScheduleRepository.observeEffectiveTimeSlots(tableId, targetDateForSlots)
 
-                combine(coursesFlow, daySlotsFlow) { courses, daySlots ->
-                    day.toString() to mergeCourses(courses, daySlots, pageWeekNum ?: -1, mode)
-                }
-            }) { results -> results.toMap() }
+                    combine(coursesFlow, daySlotsFlow) { courses, daySlots ->
+                        day.toString() to mergeCourses(courses, daySlots, pageWeekNum ?: -1, mode)
+                    }
+                }) { results -> results.toMap() }
         } else {
             flowOf(emptyMap())
         }
@@ -253,12 +318,59 @@ class WeeklyScheduleViewModel(
 
                 val previousState = _uiState.value
 
+                // 节假日判断：设置里维护的节假日日期集合。
+                //
+                // 注意：这一周的「起始日」由 firstDayOfWeek 决定，不一定是周一。
+                // 所以按 firstDay 对齐计算——否则把每周第一天设成周日时，
+                // 日期会整体偏移一天，导致节假日永远匹配不上。
+                val skipped = configPkg.settings.skippedDates
+
+                /** 某一列（dayOfWeek）在「指定的那一周」里对应的日期 */
+                fun dateInWeek(weekStart: LocalDate, dayOfWeek: Int): LocalDate {
+                    val offset = ((dayOfWeek - firstDayOfWeekInt) + 7) % 7
+                    return weekStart.plus(offset.toLong(), DateTimeUnit.DAY)
+                }
+
+                /** 查看中的那一周里，某列是否为节假日（用于课表淡化显示） */
+                fun isHolidayDay(dayOfWeek: Int): Boolean =
+                    skipped.contains(dateInWeek(configPkg.mondayDate, dayOfWeek).toString())
+
+                // 今天是否是节假日：**必须用今天自己所在的那一周来算**。
+                // 之前复用 isHolidayDay()，基准是"正在查看的那一周"，
+                // 于是翻到别的周时"今天"会被映射到那一周的同一列，
+                // 日期完全错位（翻到第6周时 10-01 被算成 10-08），
+                // 导致倒计时在翻页后从"今天放假"变成"下节：xxx"。
+                val todayWeekStart = today.startOfWeek(DayOfWeek(firstDayOfWeekInt))
+                val todayIsHoliday =
+                    skipped.contains(dateInWeek(todayWeekStart, today.dayOfWeek.isoDayNumber).toString())
+
+                val currentWeekRaw = cache[configPkg.mondayDate.toString()] ?: emptyList()
+                val currentWeekMerged = currentWeekRaw.map { block ->
+                    if (isHolidayDay(block.day)) block.copy(isHoliday = true) else block
+                }
+
+                // 今天的课：单独取一次。
+                // 翻页只加载相邻三周，滑远之后缓存里就没有今天了，
+                // 所以倒计时要用的「今天的课」不能跟着 currentMergedCourses 走。
+                val todayWeekKey = todayWeekStart.toString()
+                val todayRaw = if (todayWeekKey == configPkg.mondayDate.toString()) {
+                    currentWeekRaw
+                } else {
+                    cache[todayWeekKey] ?: emptyList()
+                }
+                // 用「今天的周」判定节假日，与 todayIsHoliday 保持同一基准
+                val todayMerged = todayRaw.map { block ->
+                    val blockDate = dateInWeek(todayWeekStart, block.day).toString()
+                    if (skipped.contains(blockDate)) block.copy(isHoliday = true) else block
+                }
+
                 WeeklyScheduleUiState(
                     style = configPkg.style,
                     showWeekends = config?.showWeekends ?: false,
                     totalWeeks = totalWeeks,
                     courseCache = cache,
-                    currentMergedCourses = cache[configPkg.mondayDate.toString()] ?: emptyList(),
+                    currentMergedCourses = currentWeekMerged,
+                    todayMergedCourses = todayMerged,
                     timeSlots = timeSlots,
                     isSemesterSet = startDate != null,
                     semesterStartDate = startDate,
@@ -268,6 +380,8 @@ class WeeklyScheduleViewModel(
                     pagerMondayDate = configPkg.mondayDate,
                     currentSectionIndex = currentSectionIndex,
                     daysUntilStart = daysUntil,
+                    todayIsHoliday = todayIsHoliday,
+                    skippedDates = skipped,
                     floatingCourse = previousState.floatingCourse,
                     floatingSourceWeek = previousState.floatingSourceWeek
                 )
@@ -298,6 +412,29 @@ class WeeklyScheduleViewModel(
 
     fun updatePagerDate(newDate: LocalDate) = _pagerMondayDate.update { newDate }
 
+    /**
+     * 取消某个课程块所在日期的「节假日」标记。
+     *
+     * @param weekStartDate 该课表页的起始日期（由界面传入，因为它按 firstDayOfWeek 计算，
+     *                      不一定是周一；用 ViewModel 里的固定周一会导致日期偏移）
+     */
+    fun cancelHolidayFor(block: MergedCourseBlock, weekStartDate: LocalDate) {
+        viewModelScope.launch {
+            val offset = ((block.day - _uiState.value.firstDayOfWeek) + 7) % 7
+            val date = weekStartDate.plus(offset.toLong(), DateTimeUnit.DAY)
+            appSettingsRepository.removeSkippedDate(date.toString())
+        }
+    }
+
+    /** 手动把某个课程块所在日期标记为节假日 */
+    fun markHolidayFor(block: MergedCourseBlock, weekStartDate: LocalDate) {
+        viewModelScope.launch {
+            val offset = ((block.day - _uiState.value.firstDayOfWeek) + 7) % 7
+            val date = weekStartDate.plus(offset.toLong(), DateTimeUnit.DAY)
+            appSettingsRepository.addSkippedDate(date.toString())
+        }
+    }
+
     fun switchCourseTable(tableId: String) {
         viewModelScope.launch {
             val currentSettings = appSettingsRepository.getAppSettingsOnce()
@@ -319,7 +456,10 @@ class WeeklyScheduleViewModel(
 
     /**
      * 核心统一时间换算器：将任意 [LocalTime] 转化为网格上的 Float 纵坐标
-     * @return 距离网格最顶部的浮点偏置量（1.0f 代表第 1 个格子的顶部起点）
+     * @return 距离网格最顶部的浮点偏置量。
+     *  24 小时模式为 1 基（1.0f = 00:00），行为保持不变。
+     *  节次模式的位置已改为「大节窗口 + 行内按真实时间比例」，
+     *  在 [mergeCourses] 里直接算出 0 基的「行号 + 比例」，不再走这个换算器。
      */
     private fun timeToGridScale(
         time: LocalTime,
@@ -332,34 +472,8 @@ class WeeklyScheduleViewModel(
                 val hourOffset = currentMinutes.toFloat() / 60f
                 1.0f + hourOffset
             }
-            ScheduleModeProto.SECTION_MODE -> {
-                if (timeSlots.isEmpty()) return 1.0f
-                val sortedSlots = timeSlots.sortedBy { it.number }
-
-                val firstSlotStart = LocalTime.parse(sortedSlots.first().startTime)
-                val lastSlotEnd = LocalTime.parse(sortedSlots.last().endTime)
-
-                if (time <= firstSlotStart) return 1.0f
-                if (time >= lastSlotEnd) return (sortedSlots.size + 1).toFloat()
-
-                val currentSlot = sortedSlots.find {
-                    val s = LocalTime.parse(it.startTime)
-                    val e = LocalTime.parse(it.endTime)
-                    time in s..e
-                }
-
-                if (currentSlot != null) {
-                    val sTime = LocalTime.parse(currentSlot.startTime)
-                    val eTime = LocalTime.parse(currentSlot.endTime)
-                    val duration = (eTime.toSecondOfDay() - sTime.toSecondOfDay()) / 60
-                    val safeDuration = if (duration <= 0) 1 else duration
-                    val elapsedMinutes = (time.toSecondOfDay() - sTime.toSecondOfDay()) / 60
-                    return currentSlot.number.toFloat() + (elapsedMinutes.toFloat() / safeDuration)
-                }
-
-                val nextSlot = sortedSlots.find { LocalTime.parse(it.startTime) > time }
-                nextSlot?.number?.toFloat() ?: (sortedSlots.size + 1).toFloat()
-            }
+            // 节次模式不再使用本换算器（保留分支只为 when 穷尽），返回 0 基原值兜底
+            ScheduleModeProto.SECTION_MODE -> 0.0f
         }
     }
 
@@ -493,14 +607,7 @@ class WeeklyScheduleViewModel(
                     val newEndSection = endSection.toInt().coerceIn(1, slots.size)
                     if (newStartSection > newEndSection) return@launch
 
-                    originalCourse.copy(
-                        day = targetDay,
-                        isCustomTime = false,
-                        customStartTime = null,
-                        customEndTime = null,
-                        startSection = newStartSection,
-                        endSection = newEndSection
-                    )
+                    rescheduleCourseSections(originalCourse, targetDay, newStartSection, newEndSection)
                 }
 
                 val isNoPositionChange = originalCourse.day == updatedCourseForTime.day &&
@@ -513,6 +620,7 @@ class WeeklyScheduleViewModel(
                     return@launch
                 }
 
+                courseConversionRepository.captureRecoveryPoint(tableId, "拖拽前")
                 val isSingleWeek = courseWrapper.weeks.size <= 1
 
                 if (isSingleWeek) {
@@ -584,14 +692,7 @@ class WeeklyScheduleViewModel(
                     val newEndSection = endSection.toInt().coerceIn(1, slots.size)
                     if (newStartSection > newEndSection) return@launch
 
-                    originalCourse.copy(
-                        day = targetDay,
-                        isCustomTime = false,
-                        customStartTime = null,
-                        customEndTime = null,
-                        startSection = newStartSection,
-                        endSection = newEndSection
-                    )
+                    rescheduleCourseSections(originalCourse, targetDay, newStartSection, newEndSection)
                 }
                 val isNoPositionChange = originalCourse.day == updatedCourseForTime.day &&
                         originalCourse.startSection == updatedCourseForTime.startSection &&
@@ -603,6 +704,7 @@ class WeeklyScheduleViewModel(
                     return@launch
                 }
 
+                courseConversionRepository.captureRecoveryPoint(tableId, "拖拽前")
                 val isSingleWeek = targetWrapper.weeks.size <= 1
 
                 if (isSingleWeek) {
@@ -637,45 +739,133 @@ class WeeklyScheduleViewModel(
     ): List<MergedCourseBlock> {
         if (timeSlots.isEmpty() && mode == ScheduleModeProto.SECTION_MODE) return emptyList()
 
-        val maxSection = if (mode == ScheduleModeProto.TIME_24H_MODE) 24f else timeSlots.size.toFloat()
-        val limit = maxSection + 1.0f
-        val minSafeHeight = if (mode == ScheduleModeProto.TIME_24H_MODE) 0.0f else 0.3f
+        val is24HourMode = mode == ScheduleModeProto.TIME_24H_MODE
+        // 节次模式：行数回到大节数（5 行），每行内部再按「大节窗口 + 真实时间比例」定位；
+        // 24 小时模式保持 24 格不变
+        val maxSection = if (is24HourMode) 24f else timeSlots.size.toFloat()
+        // 24 小时模式的 gridScale 是 1 基（1.0f = 00:00）；节次模式是 0 基（0.0f = 第 1 行顶部）
+        val baseOffset = if (is24HourMode) 1.0f else 0.0f
+        val limit = maxSection + baseOffset
+        // 节次模式最小高度取 0.35 行，避免很短的课块看不见；24 小时模式保持原值
+        val minSafeHeight = if (is24HourMode) 0.0f else 0.35f
+
+        // ---- 节次模式：先算每个大节的「时间窗口」 ----
+        // 窗口 = 该大节内所有课（整周）的最早开始 ~ 最晚结束。
+        // 例：第 1 大节有 9:30-11:10（南1304）和 10:00-11:40（南6116）→ 窗口 9:30~11:40，
+        // 这样有 9:30 的课时窗口自动往上扩，课块不会被切掉。
+        // 时间来源优先级：自定义时间 → 否则按 startSection/endSection 查 timeSlots；
+        // 行号(0 基) = 大节号 - 1（Course.startSection 是 Int?，一律用 ?: 兜底）
+        val sectionWindows: Map<Int, Pair<Int, Int>> = if (is24HourMode) {
+            emptyMap()
+        } else {
+            val timings = courses.map { cw ->
+                val c = cw.course
+                CourseTiming(
+                    row = ((c.startSection ?: 1) - 1).coerceIn(0, (timeSlots.size - 1).coerceAtLeast(0)),
+                    minutes = realMinutesOf(
+                        customStart = if (c.isCustomTime) c.customStartTime else null,
+                        customEnd = if (c.isCustomTime) c.customEndTime else null,
+                        slotStart = timeSlots.find { it.number == c.startSection }?.startTime,
+                        slotEnd = timeSlots.find { it.number == c.endSection }?.endTime
+                    )
+                )
+            }
+
+            val rawWindows = mutableMapOf<Int, Pair<Int, Int>>()
+            timings.forEach { timing ->
+                val minutes = timing.minutes ?: return@forEach
+                val old = rawWindows[timing.row]
+                rawWindows[timing.row] = if (old == null) {
+                    minutes
+                } else {
+                    minOf(old.first, minutes.first) to maxOf(old.second, minutes.second)
+                }
+            }
+            // 窗口至少 45 分钟：某大节只有一门课（或起止异常）时防止除零
+            rawWindows.mapValues { (_, window) ->
+                window.first to maxOf(window.second, window.first + MIN_SECTION_WINDOW_MINUTES)
+            }
+        }
 
         val normalizedList = courses.mapNotNull { cw ->
             try {
                 val c = cw.course
 
-                val (sTime, eTime) = if (c.isCustomTime) {
-                    LocalTime.parse(c.customStartTime ?: return@mapNotNull null) to
-                            LocalTime.parse(c.customEndTime ?: return@mapNotNull null)
-                } else {
-                    val startSlot = timeSlots.find { it.number == c.startSection } ?: return@mapNotNull null
-                    val endSlot = timeSlots.find { it.number == c.endSection } ?: return@mapNotNull null
-                    LocalTime.parse(startSlot.startTime) to LocalTime.parse(endSlot.endTime)
-                }
+                if (!is24HourMode) {
+                    // ---- 节次模式：位置 = 行号 + 行内按真实时间比例 ----
+                    // startFraction = (课开始 - 窗口开始) / 窗口时长，endFraction 同理，
+                    // 于是「多长的课就占多长的块」，同时始终夹在本行（大节）之内。
+                    val row = ((c.startSection ?: 1) - 1).coerceIn(0, (timeSlots.size - 1).coerceAtLeast(0))
+                    val window = sectionWindows[row]
+                    val minutes = realMinutesOf(
+                        customStart = if (c.isCustomTime) c.customStartTime else null,
+                        customEnd = if (c.isCustomTime) c.customEndTime else null,
+                        slotStart = timeSlots.find { it.number == c.startSection }?.startTime,
+                        slotEnd = timeSlots.find { it.number == c.endSection }?.endTime
+                    )
 
-                val s = timeToGridScale(sTime, timeSlots, mode)
-                val e = timeToGridScale(eTime, timeSlots, mode)
+                    if (window == null || minutes == null) {
+                        // 时间完全不可用（脏数据）时整行铺满，保证课块仍然可见
+                        return@mapNotNull NormalizedCourse(cw, row.toFloat(), row + 1f)
+                    }
 
-                var finalStart = s
-                var finalEnd = e
-                if (finalStart >= limit) {
-                    finalEnd = limit
-                    finalStart = limit - minSafeHeight
-                } else if (finalEnd <= 1.0f) {
-                    finalStart = 1.0f
-                    finalEnd = 1.0f + minSafeHeight
-                }
+                    val windowLength = (window.second - window.first).toFloat()
+                    val startFraction = ((minutes.first - window.first) / windowLength).coerceIn(0f, 1f)
+                    val endFraction = ((minutes.second - window.first) / windowLength).coerceIn(0f, 1f)
 
-                if (finalEnd - finalStart < minSafeHeight) {
-                    if (finalEnd + minSafeHeight <= limit) {
-                        finalEnd = finalStart + minSafeHeight
-                    } else {
+                    var finalStart = row + startFraction
+                    var finalEnd = row + endFraction
+                    // 夹紧到 行号 .. 行号+1，并保证最小高度（不会压到相邻大节）
+                    if (finalEnd - finalStart < minSafeHeight) {
+                        finalEnd = (finalStart + minSafeHeight).coerceAtMost(row + 1f)
                         finalStart = finalEnd - minSafeHeight
                     }
-                }
+                    NormalizedCourse(cw, finalStart, finalEnd)
+                } else {
+                    // ---- 24 小时模式：取真实时间并按小时换算，行为保持不变 ----
+                    val customStart = if (c.isCustomTime) c.customStartTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() } else null
+                    val customEnd = if (c.isCustomTime) c.customEndTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() } else null
 
-                NormalizedCourse(cw, finalStart.coerceIn(1.0f, limit - 0.1f), finalEnd.coerceIn(1.0f + 0.1f, limit))
+                    var realStart: LocalTime? = null
+                    var realEnd: LocalTime? = null
+                    if (customStart != null && customEnd != null) {
+                        realStart = customStart
+                        realEnd = customEnd
+                    } else {
+                        // 回退：按 startSection/endSection 在时间槽里查真实时间
+                        val startSlot = timeSlots.find { it.number == c.startSection }
+                        val endSlot = timeSlots.find { it.number == c.endSection }
+                        if (startSlot != null && endSlot != null) {
+                            realStart = runCatching { LocalTime.parse(startSlot.startTime) }.getOrNull()
+                            realEnd = runCatching { LocalTime.parse(endSlot.endTime) }.getOrNull()
+                        }
+                    }
+
+                    if (realStart == null || realEnd == null) return@mapNotNull null
+
+                    val s = timeToGridScale(realStart, timeSlots, mode)
+                    val e = timeToGridScale(realEnd, timeSlots, mode)
+
+                    var finalStart = s
+                    var finalEnd = e
+                    if (finalStart >= limit) {
+                        finalEnd = limit
+                        finalStart = limit - minSafeHeight
+                    } else if (finalEnd <= baseOffset) {
+                        finalStart = baseOffset
+                        finalEnd = baseOffset + minSafeHeight
+                    }
+
+                    if (finalEnd - finalStart < minSafeHeight) {
+                        if (finalEnd + minSafeHeight <= limit) {
+                            finalEnd = finalStart + minSafeHeight
+                        } else {
+                            finalStart = finalEnd - minSafeHeight
+                        }
+                    }
+
+                    NormalizedCourse(cw, finalStart.coerceIn(baseOffset, limit - 0.1f), finalEnd.coerceIn(baseOffset + 0.1f, limit))
+                }
             } catch (e: Exception) { null }
         }
 
@@ -735,16 +925,31 @@ class WeeklyScheduleViewModel(
                     val isCurrentWeekActive = cw.weeks.any { it.weekNumber == currentWeek }
                     val myColumnIndex = itemToColumnIndex[item] ?: 0
 
+                    // 节次模式：normalized 已是 0 基的「行号 + 行内真实时间比例」（baseOffset = 0f），
+                    // 直接就是最终值；24 小时模式仍为 1 基，减 1 后与原有行为一致
+                    val blockStart = (item.start - baseOffset).coerceIn(0f, maxSection)
+                    val blockEnd = (item.end - baseOffset).coerceIn(0f, maxSection)
+
+                    // 该块所属大节的窗口（行号取 floor(startSection)，与左列标签的查找口径一致）；
+                    // 24 小时模式没有大节窗口，保持 null
+                    val rowWindow = if (is24HourMode) {
+                        null
+                    } else {
+                        sectionWindows[kotlin.math.floor(blockStart).toInt()]
+                    }
+
                     result.add(
                         MergedCourseBlock(
                             day = day,
-                            startSection = (item.start - 1f).coerceIn(0f, maxSection),
-                            endSection = (item.end - 1f).coerceIn(0f, maxSection),
+                            startSection = blockStart,
+                            endSection = blockEnd,
                             courses = listOf(cw),
                             needsProportionalRendering = (mode == ScheduleModeProto.TIME_24H_MODE) || cw.course.isCustomTime,
                             isVisualDemoted = !isCurrentWeekActive,
                             nonActiveRanges = listOf(myColumnIndex.toFloat() to totalSubColumns.toFloat()),
-                            clusterCourses = sortedClusterCourses
+                            clusterCourses = sortedClusterCourses,
+                            rowWindowStartMinutes = rowWindow?.first,
+                            rowWindowEndMinutes = rowWindow?.second
                         )
                     )
                 }

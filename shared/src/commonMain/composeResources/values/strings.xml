@@ -1,6 +1,10 @@
 <resources>
     <!-- 应用基础信息 -->
-    <string name="app_name">拾光课程表</string>
+    <string name="app_name">牢大课程表</string>
+
+    <!-- 「我的」页顶部醒目入口 -->
+    <string name="action_import_schedule">导入课表</string>
+    <string name="desc_import_schedule_banner">从昌吉学院教务系统一键导入课程</string>
 
     <!-- 通用按钮和提示信息 -->
     <string name="action_confirm">确定</string>
@@ -368,8 +372,6 @@
     <string name="item_github_repo">本项目GitHub仓库</string>
     <string name="item_open_source_licenses">查看开源许可证</string>
     <string name="title_open_source_licenses">开源许可证</string>
-    <string name="item_update_repo">更新教务适配仓库</string>
-    <string name="item_contributors">贡献者列表</string>
     <string name="label_version_prefix">版本: %1$s</string>
     <string name="default_app_name">未知应用</string>
     <string name="item_check_software_update">检查软件更新</string>
@@ -444,7 +446,7 @@
     <string name="item_devtools_debug">DevTools 网页调试</string>
     <string name="a11y_devtools">DevTools</string>
     <string name="toast_devtools_enabled_format">DevTools 网页调试 %1$s。</string>
-    <string name="text_import_guide">请登录教务系统后切换到有课表显示的页面再点击导入课程，点击右上角的更多查看其他选项</string>
+    <string name="text_import_guide">点「培养管理」，再点「我的课表」，再点「学期理论课表」，然后执行导入</string>
     <string name="action_execute_import">执行导入</string>
     <string name="toast_no_script_manual_import">该适配器没有脚本，请手动导入。</string>
     <string name="dialog_title_select_table_for_import">选择一个课表以导入课程</string>
@@ -471,7 +473,6 @@
     <string name="a11y_contributor_avatar">贡献者头像: %1$s</string>
 
     <!-- 教务适配仓库 -->
-    <string name="title_update_repo_screen">更新教务适配仓库</string>
     <string name="label_select_repo">选择仓库</string>
     <string name="text_select_repo_hint">请选择仓库</string>
     <string name="action_update">更新</string>
@@ -609,4 +610,22 @@
     <string name="backup_target_webdav">WebDAV 云同步</string>
     <string name="backup_target_local_zip">本地 ZIP 文件</string>
 
+    <string name="action_export_color_scheme">导出配色</string>
+    <string name="action_import_color_scheme">导入配色</string>
+    <string name="dialog_title_export_color_scheme">导出配色方案</string>
+    <string name="dialog_msg_export_color_scheme">把下面这段代码发给同学，他粘贴到「导入配色」里就能得到和你完全一样的配色。</string>
+    <string name="dialog_title_import_color_scheme">导入配色方案</string>
+    <string name="dialog_msg_import_color_scheme">粘贴同学发给你的配色代码，确认后会整体替换当前配色。</string>
+    <string name="toast_color_scheme_copied">配色代码已复制</string>
+    <string name="toast_color_scheme_applied">已应用配色（%1$d 种颜色）</string>
+    <string name="error_color_scheme_empty">请先粘贴配色代码</string>
+    <string name="error_color_scheme_bad_format">代码格式不对，请确认完整复制</string>
+    <string name="error_color_scheme_bad_checksum">代码校验失败，可能复制时漏字或多字</string>
+    <string name="toast_auto_import_guide">点「培养管理」，再点「我的课表」，再点「学期理论课表」，然后执行导入</string>
+    <string name="action_add_color">增加颜色</string>
+    <string name="action_remove_color">删除颜色</string>
+    <string name="hint_color_count_and_edit">当前 %1$d 种配色，点色块可单独调整</string>
+    <string name="import_semester_title">选择开学日期</string>
+    <string name="import_semester_description">「%1$s」已导入。请选择第一周的开学日期，用于计算课表周次。取消将保留当前日期。</string>
+    <string name="import_semester_save_failed">日期保存失败，请重试。</string>
 </resources>

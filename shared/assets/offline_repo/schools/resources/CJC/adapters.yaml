@@ -1,0 +1,8 @@
+adapters:
+  - adapter_id: "CJC_QZ_01"
+    adapter_name: "昌吉学院强智教务（jsxsd）"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "cjc_qz_01.js"
+    import_url: "http://jwgl.cjc.edu.cn/jsxsd/"
+    maintainer: "CJC"
+    description: "适配昌吉学院强智教务系统，登录后进入学期理论课表页面导入个人课表"

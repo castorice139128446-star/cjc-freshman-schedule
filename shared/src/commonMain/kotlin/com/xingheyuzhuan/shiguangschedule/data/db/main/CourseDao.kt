@@ -35,6 +35,13 @@ interface CourseDao {
     fun getCoursesByTableId(courseTableId: String): Flow<List<Course>>
 
     /**
+     * 一次性（suspend）获取指定课表ID的所有课程。
+     * 用于启动期的历史数据迁移：迁移只需要读一次快照，用 Flow 反而多余。
+     */
+    @Query("SELECT * FROM courses WHERE courseTableId = :courseTableId")
+    suspend fun getCoursesByTableIdOnce(courseTableId: String): List<Course>
+
+    /**
      * 获取指定课表ID的所有课程，并包含其对应的周数。
      * 排序逻辑与上面保持一致，确保关联查询结果的顺序正确字段。
      */

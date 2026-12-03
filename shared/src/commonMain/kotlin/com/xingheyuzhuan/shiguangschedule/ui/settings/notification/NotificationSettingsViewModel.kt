@@ -171,15 +171,21 @@ class NotificationSettingsViewModel(
     fun updateHolidays(onResult: (Result<Unit>) -> Unit = {}) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    ApiDateImporter.importAndSaveSkippedDates(appSettingsRepository)
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (!ApiDateImporter.importAndSaveSkippedDates(appSettingsRepository)) {
+                        // 把失败原因带出去，方便界面提示（之前是静默失败）
+                        throw IllegalStateException(ApiDateImporter.lastError ?: "获取失败")
+                    }
                 }
             }
             _uiState.value = _uiState.value.copy(isLoading = false)
-            onResult(result)
+            onResult(outcome)
         }
     }
+
+    /** 上次节假日更新的失败原因（成功则为 null） */
+    fun lastHolidayError(): String? = ApiDateImporter.lastError
 
     /**
      * 清除所有已跳过的节假日日期

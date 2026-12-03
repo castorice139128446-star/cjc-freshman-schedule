@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -44,10 +45,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xingheyuzhuan.shiguangschedule.Destination
 import com.xingheyuzhuan.shiguangschedule.data.repository.CourseConversionRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.ImportSemesterSetup
 import com.xingheyuzhuan.shiguangschedule.ui.components.CourseTablePickerDialog
 import com.xingheyuzhuan.shiguangschedule.ui.components.ToastManager
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import org.koin.compose.koinInject
@@ -80,6 +86,7 @@ import shiguangschedule.shared.generated.resources.status_enabled
 import shiguangschedule.shared.generated.resources.text_import_guide
 import shiguangschedule.shared.generated.resources.title_enter_url
 import shiguangschedule.shared.generated.resources.title_loading
+import shiguangschedule.shared.generated.resources.toast_auto_import_guide
 import shiguangschedule.shared.generated.resources.toast_devtools_enabled_format
 import shiguangschedule.shared.generated.resources.toast_executing_import_script
 import shiguangschedule.shared.generated.resources.toast_import_script_not_found
@@ -95,6 +102,8 @@ fun WebViewScreen(
     onBack: () -> Unit,
     initialUrl: String?,
     assetJsPath: String?,
+    /** 首次引导：登录成功后自动执行导入，不用用户再点一次 */
+    autoImport: Boolean = false,
     viewModel: WebViewModel = koinViewModel()
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -109,6 +118,8 @@ fun WebViewScreen(
     val toastSwitchedToPhone = stringResource(Res.string.toast_switched_to_phone)
     val toastNoManualImport = stringResource(Res.string.toast_no_script_manual_import)
     val toastExecutingImport = stringResource(Res.string.toast_executing_import_script)
+    // 自动进入首页后，引导用户自己点菜单
+    val toastAutoImportGuide = stringResource(Res.string.toast_auto_import_guide)
     val toastImportNotFoundFmt = stringResource(Res.string.toast_import_script_not_found, "%s")
     val toastLoadImportFailedFmt = stringResource(Res.string.toast_load_import_script_failed, "%s")
     val statusEnabled = stringResource(Res.string.status_enabled)
@@ -131,6 +142,7 @@ fun WebViewScreen(
 
     val coroutineScope = rememberCoroutineScope()
     val courseConversionRepository: CourseConversionRepository = koinInject()
+    val importSemesterSetup: ImportSemesterSetup = koinInject()
     val uiEventChannel = remember { Channel<WebUiEvent>(Channel.UNLIMITED) }
     val uiEventsFlow = remember(uiEventChannel) { uiEventChannel.receiveAsFlow() }
 
@@ -139,11 +151,127 @@ fun WebViewScreen(
             coroutineScope = coroutineScope,
             uiEventChannel = uiEventChannel,
             courseConversionRepository = courseConversionRepository,
+            importSemesterSetup = importSemesterSetup,
             onTaskCompleted = { onNavigate(Destination.CourseSchedule) },
             evaluateJs = { script, callback ->
                 webViewController.evaluateJavascript(script, callback)
             }
         )
+    }
+
+    // 教务登录表单自动填充：
+    // 教务系统的登录页经常是 AJAX 之后才渲染出密码框，没有可靠的单次「加载完成」时机，
+    // 所以用轮询注入 —— 注入脚本自身带防重复标记（__laodaAutoFillDone），
+    // 同一页面只会真正填充一次，重复调用是安全的。
+    LaunchedEffect(Unit) {
+        val script = viewModel.buildAutoFillScript() ?: return@LaunchedEffect
+        repeat(20) {
+            delay(1500)
+            try {
+                webViewController.evaluateJavascript(script, null)
+            } catch (_: Exception) {
+                // 页面切换瞬间可能抛异常，忽略即可
+            }
+        }
+    }
+
+    // 首次引导的自动操作，只做两件确定可靠的事：
+    //   1) 登录成功后自动把页面带回教务首页（省一次点击）
+    //   2) 用户自己走到「学期理论课表」后，自动执行导入
+    //
+    // 中间的「培养管理 → 我的课表 → 学期理论课表」交由用户点击：
+    // 强智各校菜单层级/框架/文字差异太大，自动连点既不可靠又有误点风险。
+    LaunchedEffect(autoImport, assetJsPath) {
+        if (!autoImport || assetJsPath == null) return@LaunchedEffect
+
+        val jsFilePath = viewModel.filesDir / "repo" / "schools" / "resources" / assetJsPath
+        if (!viewModel.fileSystem.exists(jsFilePath)) return@LaunchedEffect
+
+        // 清掉上次残留的「已回首页」标记
+        try {
+            webViewController.executeScript(AutoPilotScript.buildReset())
+        } catch (_: Exception) {
+        }
+
+        var sawLoginPage = false
+        var importDone = false
+        var lastPilotInject = 0L
+        var guideShown = false
+
+        // 轮询间隔 600ms：比原来 2s 更跟得上页面加载，页面一出来就能注入脚本。
+        for (attempt in 0 until 500) {
+            delay(600)
+            val probe = try {
+                withTimeoutOrNull(2500) {
+                    suspendCancellableCoroutine<String?> { cont ->
+                        webViewController.evaluateJavascript(
+                            "(function(){try{" +
+                                "var hasTable=!!document.querySelector('#kbtable,#kbdiv,.kbtable,.kbcontent');" +
+                                "var pw=document.querySelector('input[type=password]');" +
+                                "return (hasTable?'T':'-') + (pw?'P':'-');" +
+                                "}catch(e){return '--';}})()"
+                        ) { result -> cont.resume(result) }
+                    }
+                }
+            } catch (_: Exception) {
+                null
+            }
+
+            val hasTable = probe?.contains("T") == true
+            val onLogin = probe?.contains("P") == true
+            if (onLogin) sawLoginPage = true
+
+            // 用户自己走到了课表页 → 自动执行导入（只做一次），不再弹提示
+            if (hasTable) {
+                if (!importDone) {
+                    importDone = true
+                    val tableId = viewModel.getCurrentCourseTableId()
+                    if (!tableId.isNullOrBlank()) {
+                        try {
+                            val jsCode = viewModel.fileSystem.read(jsFilePath) { readUtf8() }
+                            bridgeHandler.setImportTableId(tableId)
+                            webViewController.executeScript(
+                                "window.currentTableId = '$tableId';\n$jsCode"
+                            )
+                            // 只提示一次：确认这一轮真的发了导入
+                            ToastManager.show(toastExecutingImport)
+                        } catch (_: Exception) {
+                            // 自动导入失败时不打断用户，可手动点导入
+                        }
+                    }
+                }
+                break
+            }
+
+            // 登录成功后：注入「回首页」脚本（脚本自身保证只点一次、自己判断时机）
+            val now = System.currentTimeMillis()
+            if (sawLoginPage && !onLogin && now - lastPilotInject > 700) {
+                lastPilotInject = now
+                try {
+                    webViewController.executeScript(AutoPilotScript.build())
+                } catch (_: Exception) {
+                }
+            }
+
+            // 脚本点了首页之后，弹一次操作引导（只弹一次，避免刷屏）
+            if (sawLoginPage && !onLogin && !guideShown) {
+                val clicked = try {
+                    withTimeoutOrNull(2000) {
+                        suspendCancellableCoroutine<String?> { cont ->
+                            webViewController.evaluateJavascript(
+                                AutoPilotScript.buildQueryClicked()
+                            ) { result -> cont.resume(result) }
+                        }
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+                if (clicked != null && clicked.contains("1")) {
+                    guideShown = true
+                    ToastManager.show(toastAutoImportGuide)
+                }
+            }
+        }
     }
 
     val handleBackAction: () -> Unit = {

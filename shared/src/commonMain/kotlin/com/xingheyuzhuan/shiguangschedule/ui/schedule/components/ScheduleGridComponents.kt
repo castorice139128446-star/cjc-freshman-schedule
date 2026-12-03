@@ -39,6 +39,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -85,7 +86,11 @@ data class ScheduleGridViewState(
     val showWeekends: Boolean,
     val todayIndex: Int,
     val firstDayOfWeek: Int,
-    val currentSectionIndex: Int = -1
+    val currentSectionIndex: Int = -1,
+    /** 这一页每天的完整日期（yyyy-MM-dd，按显示顺序），用于判断节假日 */
+    val fullDates: List<String> = emptyList(),
+    /** 设置里记录的节假日日期集合（yyyy-MM-dd） */
+    val holidayDates: Set<String> = emptySet()
 )
 
 /**
@@ -225,13 +230,25 @@ fun DayHeader(
                     }
             ) {
                 displayDays.forEachIndexed { index, day ->
+                    val isToday = index == todayIndex
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .background(if (index == todayIndex) MaterialTheme.colorScheme.primaryContainer.copy(0.4f) else Color.Transparent),
+                            .background(if (isToday) MaterialTheme.colorScheme.primary.copy(0.12f) else Color.Transparent),
                         contentAlignment = Alignment.Center
                     ) {
+                        // 底部强调条，让「今天」这一列一眼可见
+                        if (isToday) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
+
                         Column(
                             modifier = Modifier
                                 .fillMaxHeight()
@@ -242,15 +259,35 @@ fun DayHeader(
                             Text(
                                 text = day,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = textColor,
+                                fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Bold,
+                                color = if (isToday) MaterialTheme.colorScheme.primary else textColor,
                                 maxLines = 1,
                                 style = TextStyle(
                                     lineHeight = 16.sp
                                 )
                             )
 
-                            if (shouldShowDate && dates.size > index) {
+                            // 今天：用徽标替换普通日期，突出「就是今天」
+                            if (isToday) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .background(
+                                            MaterialTheme.colorScheme.primary,
+                                            CircleShape
+                                        )
+                                        .padding(horizontal = 7.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = if (dates.size > index) "今天 ${dates[index]}" else "今天",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        maxLines = 1,
+                                        style = TextStyle(lineHeight = 11.sp)
+                                    )
+                                }
+                            } else if (shouldShowDate && dates.size > index) {
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = dates[index],
@@ -287,7 +324,12 @@ fun TimeColumn(
     subTextColor: Color,
     strokeWidthPx: Float,
     activeDragHour: Int? = null,
-    activeDragMinuteStr: String? = null
+    activeDragMinuteStr: String? = null,
+    /**
+     * 逐行高度（节次模式专用）：非空时第 index 行用 [rowHeights] 的高度，
+     * 为 null 时保持「每行等高 = style.sectionHeight」的原有行为（24 小时模式传 null）
+     */
+    rowHeights: List<Dp>? = null
 ) {
     val currentHour = remember {
         try {
@@ -297,20 +339,42 @@ fun TimeColumn(
         }
     }
 
+    // 「当前大节」高亮的唯一来源：先算出「该点亮哪一行」，再在循环里按行号比较。
+    //
+    // 为什么要算成一个行号，而不是在循环里写 index + 1 == currentSectionIndex：
+    // - currentSectionIndex 的语义是「大节号」，1 基（见 ViewModel.calculateCurrentSectionIndex 返回 index + 1）；
+    //   而行下标是 0 基，两者相差 1，任何一处换算写错都会把高亮落到别的行上；
+    // - 一旦某个越界/错误的值传进来（例如大节号 = 行数 + 1），比较式会让「最后一行」看起来被点亮，
+    //   这正是「第 5 行多出一块淡紫」这类现象的来源。这里用 in 0 until maxGridSections 显式判界，
+    //   越界值一律视为「没有当前大节」（-1），绝不回落到末行。
+    val highlightRowIndex = if (is24HourMode) {
+        // 24 小时模式：当前小时那格高亮，行为保持不变（currentHour 非法时不点亮）
+        if (currentSectionIndex != -1 && currentHour in 0 until maxGridSections) currentHour else -1
+    } else {
+        // 节次模式：1 基大节号 → 0 基行下标；越界一律不点亮
+        val row = currentSectionIndex - 1
+        if (currentSectionIndex > 0 && row in 0 until maxGridSections) row else -1
+    }
+
+    // 高亮底色只取一次，保证「底色」与「文字颜色」用的是同一个颜色对象
+    val highlightColor = MaterialTheme.colorScheme.primaryContainer.copy(0.4f)
+
     Column(modifier.width(style.timeColumnWidth)) {
         for (index in 0 until maxGridSections) {
-            val isCurrentHourActive = if (is24HourMode) {
-                currentHour == index && currentSectionIndex != -1
-            } else {
-                index + 1 == currentSectionIndex
-            }
+            // 整列里唯一可能为 true 的行：就是上面算出来的 highlightRowIndex
+            val isCurrentHourActive = index == highlightRowIndex
+
+            // 节次模式：按逐行高度排（行高随大节窗口变化）；取不到或未传时回退为等高
+            val rowHeight = rowHeights?.getOrNull(index) ?: style.sectionHeight
 
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(style.sectionHeight)
+                    .height(rowHeight)
                     .clickable { onTimeSlotClicked() }
-                    .background(if (isCurrentHourActive) MaterialTheme.colorScheme.primaryContainer.copy(0.4f) else Color.Transparent)
+                    // 底色只铺在当前行自己的 Box 上，高度就是该行的逐行高度（rowHeight），
+                    // 不再存在任何「按等高行 index * sectionHeight 推算 y」的旧路径。
+                    .background(if (isCurrentHourActive) highlightColor else Color.Transparent)
                     .drawBehind {
                         if (!style.hideGridLines) {
                             drawLine(lineColor, Offset(size.width, 0f), Offset(size.width, size.height), strokeWidthPx)
@@ -319,6 +383,7 @@ fun TimeColumn(
                             }
                         }
                     },
+                // 24 小时模式贴顶；节次模式行内居中
                 contentAlignment = if (is24HourMode) Alignment.TopCenter else Alignment.Center
             ) {
                 val h = maxHeight
@@ -352,6 +417,7 @@ fun TimeColumn(
                             color = if (isCurrentHourActive) MaterialTheme.colorScheme.primary else textColor
                         )
                     } else {
+                        // 左列只留大节编号 1~5，不再在编号下方补时间
                         val slot = timeSlots.getOrNull(index)
                         if (slot != null) {
                             Text(
@@ -361,18 +427,6 @@ fun TimeColumn(
                                 color = textColor,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (!style.hideSectionTime) {
-                                when {
-                                    h >= 52.dp -> {
-                                        Spacer(Modifier.height(2.dp))
-                                        TimeText(slot.startTime, subTextColor)
-                                        TimeText(slot.endTime, subTextColor)
-                                    }
-                                    h >= 38.dp -> {
-                                        Text(text = "${slot.startTime}-${slot.endTime}", fontSize = 8.sp, color = subTextColor, maxLines = 1)
-                                    }
-                                }
-                            }
                         }
                     }
                 }

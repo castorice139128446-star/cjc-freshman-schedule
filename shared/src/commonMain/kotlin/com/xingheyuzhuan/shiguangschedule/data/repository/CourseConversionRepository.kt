@@ -1,6 +1,10 @@
 package com.xingheyuzhuan.shiguangschedule.data.repository
 
 import androidx.room3.Transaction
+import androidx.room3.withWriteTransaction
+import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
+import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableDao
+import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
 import com.xingheyuzhuan.shiguangschedule.data.db.main.Course
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseDao
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableConfig
@@ -38,7 +42,10 @@ class CourseConversionRepository(
     private val timeSlotDao: TimeSlotDao,
     private val appSettingsRepository: AppSettingsRepository,
     private val styleSettingsRepository: StyleSettingsRepository,
-    private val timeScheduleRepository: TimeScheduleRepository
+    private val timeScheduleRepository: TimeScheduleRepository,
+    private val database: MainAppDatabase,
+    private val courseTableDao: CourseTableDao,
+    private val recoveryStore: CourseRecoveryStore
 ) {
     private val timeRegex = Regex("^(0[0-9]|1[0-9]|2[0-3]):[0-5][0-9]$")
 
@@ -100,6 +107,55 @@ class CourseConversionRepository(
         }
     }
 
+    /**
+     * 读出该课表现有课程「课程名 → 颜色索引」的映射。
+     *
+     * 用途：重新导入课表时，让同名课程沿用原来的颜色，
+     * 避免每次导入配色都变一遍（用户会认不出哪门课是哪门课）。
+     *
+     * 同名课程若历史上颜色不一致，取出现次数最多的那个，保证结果稳定。
+     */
+    private suspend fun existingNameToColorMap(tableId: String): MutableMap<String, Int> {
+        val result = mutableMapOf<String, Int>()
+        val counts = mutableMapOf<String, MutableMap<Int, Int>>()
+
+        courseDao.getCoursesByTableId(tableId).first().forEach { course ->
+            val name = course.name.trim()
+            if (name.isEmpty()) return@forEach
+            val perName = counts.getOrPut(name) { mutableMapOf() }
+            perName[course.colorInt] = (perName[course.colorInt] ?: 0) + 1
+        }
+
+        counts.forEach { (name, colorCounts) ->
+            // 取出现次数最多的颜色；次数相同时取较小索引，保证确定性
+            val best = colorCounts.entries
+                .sortedWith(compareByDescending<Map.Entry<Int, Int>> { it.value }.thenBy { it.key })
+                .firstOrNull()
+            if (best != null) result[name] = best.key
+        }
+
+        return result
+    }
+
+    /**
+     * 给「新出现的课程」挑一个颜色索引。
+     *
+     * 策略：从 0 开始找第一个还没被占用的索引；都占满了才按顺序复用。
+     * 关键是**确定性** —— 同一份课表反复导入，结果完全一样，
+     * 不会像原来那样每次随机导致配色乱跳。
+     */
+    private fun nextFreeColorIndex(
+        usedColors: Set<Int>,
+        colorSize: Int,
+        fallbackOffset: Int
+    ): Int {
+        if (colorSize <= 0) return 0
+        for (i in 0 until colorSize) {
+            if (i !in usedColors) return i
+        }
+        return fallbackOffset % colorSize
+    }
+
     private fun getOrAssignColorByName(
         jsonCourse: ImportCourseJsonModel,
         colorSize: Int,
@@ -122,73 +178,10 @@ class CourseConversionRepository(
         return finalColor
     }
 
-    @Transaction
     suspend fun importCoursesFromList(
         tableId: String,
         coursesJsonModel: List<ImportCourseJsonModel>
-    ) {
-        coursesJsonModel.forEach { validateCustomCourseTimeOrThrow(it) }
-
-        val currentStyle = styleSettingsRepository.styleFlow.first()
-        val colorSize = currentStyle.courseColorMaps.size
-
-        courseDao.deleteCoursesByTableId(tableId)
-
-        val courseEntities = ArrayList<Course>(coursesJsonModel.size)
-        val courseWeekEntities = mutableListOf<CourseWeek>()
-
-        val nameToColorMap = mutableMapOf<String, Int>()
-        var colorOffset = if (colorSize > 0) Random.nextInt(colorSize) else 0
-
-        coursesJsonModel.forEach { jsonCourse ->
-            val courseId = Uuid.random().toString()
-
-            val courseIndex = getOrAssignColorByName(
-                jsonCourse = jsonCourse,
-                colorSize = colorSize,
-                nameToColorMap = nameToColorMap,
-                getNextAutoColor = {
-                    val next = if (colorSize > 0) colorOffset % colorSize else 0
-                    colorOffset++
-                    next
-                }
-            )
-
-            courseEntities.add(
-                Course(
-                    id = courseId,
-                    courseTableId = tableId,
-                    name = jsonCourse.name,
-                    teacher = jsonCourse.teacher,
-                    position = jsonCourse.position,
-                    day = jsonCourse.day,
-                    startSection = jsonCourse.startSection,
-                    endSection = jsonCourse.endSection,
-                    isCustomTime = jsonCourse.isCustomTime,
-                    customStartTime = jsonCourse.customStartTime,
-                    customEndTime = jsonCourse.customEndTime,
-                    colorInt = courseIndex,
-                    remark = null
-                )
-            )
-
-            jsonCourse.weeks.forEach { week ->
-                courseWeekEntities.add(
-                    CourseWeek(courseId = courseId, weekNumber = week)
-                )
-            }
-        }
-
-        if (courseEntities.isNotEmpty()) courseDao.insertAll(courseEntities)
-        if (courseWeekEntities.isNotEmpty()) courseWeekDao.insertAll(courseWeekEntities)
-
-        // 导入时将当前课表的绑定作息重置为基础的（专属作息）
-        timeScheduleRepository.bindCourseTableToTimeSchedule(
-            courseTableId = tableId,
-            targetType = CourseTimeBinding.TargetType.SINGLE,
-            targetId = tableId
-        )
-    }
+    ) = importCourseTableFromJson(tableId, CourseTableImportModel(coursesJsonModel))
 
     /**
      * 从一个完整的 JSON 模型导入课表数据。
@@ -200,34 +193,42 @@ class CourseConversionRepository(
     @Transaction
     suspend fun importCourseTableFromJson(
         tableId: String,
-        courseTableJsonModel: CourseTableImportModel
-    ) {
+        courseTableJsonModel: CourseTableImportModel,
+        createRecoveryPoint: Boolean = true,
+        recoveryReason: String = "导入前",
+        preserveExistingColors: Boolean = true
+    ) = database.withWriteTransaction {
+        validateCourseImport(courseTableJsonModel)
         courseTableJsonModel.courses.forEach { validateCustomCourseTimeOrThrow(it) }
         courseTableJsonModel.timeSlots?.let { validateTimeSlotsOrThrow(it) }
+
+        if (createRecoveryPoint) captureRecoveryPoint(tableId, recoveryReason)
 
         val currentStyle = styleSettingsRepository.styleFlow.first()
         val colorSize = currentStyle.courseColorMaps.size
 
         // 处理课程数据（始终清空原有课程）
+        // 记住「同名课程原来的颜色」，这样重新导入时同一门课颜色不会变。
+        val nameToColorMap = if (preserveExistingColors) existingNameToColorMap(tableId) else mutableMapOf()
+
         courseDao.deleteCoursesByTableId(tableId)
 
         val courseEntities = ArrayList<Course>(courseTableJsonModel.courses.size)
         val courseWeekEntities = mutableListOf<CourseWeek>()
 
-        val nameToColorMap = mutableMapOf<String, Int>()
-        var colorOffset = if (colorSize > 0) Random.nextInt(colorSize) else 0
+        var colorOffset = 0
 
         courseTableJsonModel.courses.forEach { jsonCourse ->
             val courseId = jsonCourse.id ?: Uuid.random().toString()
 
-            val courseIndex = getOrAssignColorByName(
+            val courseIndex = if (!preserveExistingColors && jsonCourse.color != null) jsonCourse.color else getOrAssignColorByName(
                 jsonCourse = jsonCourse,
                 colorSize = colorSize,
                 nameToColorMap = nameToColorMap,
                 getNextAutoColor = {
-                    val next = if (colorSize > 0) colorOffset % colorSize else 0
-                    colorOffset++
-                    next
+                    val idx = nextFreeColorIndex(nameToColorMap.values.toSet(), colorSize, colorOffset)
+                    colorOffset = idx + 1
+                    idx
                 }
             )
 
@@ -297,7 +298,7 @@ class CourseConversionRepository(
             val currentConfig = appSettingsRepository.getCourseConfigOnce(tableId)
             val updatedConfig = CourseTableConfig(
                 courseTableId = tableId,
-                showWeekends = currentConfig?.showWeekends ?: false,
+                showWeekends = configJson.showWeekends ?: currentConfig?.showWeekends ?: false,
                 semesterStartDate = configJson.semesterStartDate,
                 semesterTotalWeeks = configJson.semesterTotalWeeks,
                 firstDayOfWeek = configJson.firstDayOfWeek
@@ -320,7 +321,7 @@ class CourseConversionRepository(
     suspend fun importTimeSlots(
         tableId: String,
         timeSlots: List<TimeSlotJsonModel>
-    ) {
+    ) = database.withWriteTransaction {
         validateTimeSlotsOrThrow(timeSlots)
 
         val timeSlotEntities = timeSlots.map { jsonModel ->
@@ -349,7 +350,7 @@ class CourseConversionRepository(
 
         val updatedConfig = CourseTableConfig(
             courseTableId = tableId,
-            showWeekends = currentConfig?.showWeekends ?: false,
+            showWeekends = configJsonModel.showWeekends ?: currentConfig?.showWeekends ?: false,
             semesterStartDate = configJsonModel.semesterStartDate,
             semesterTotalWeeks = configJsonModel.semesterTotalWeeks,
             firstDayOfWeek = configJsonModel.firstDayOfWeek
@@ -411,7 +412,8 @@ class CourseConversionRepository(
             semesterTotalWeeks = configToExport.semesterTotalWeeks,
             defaultClassDuration = exclusiveTimeTable?.defaultClassDuration ?: 45,
             defaultBreakDuration = exclusiveTimeTable?.defaultBreakDuration ?: 10,
-            firstDayOfWeek = configToExport.firstDayOfWeek
+            firstDayOfWeek = configToExport.firstDayOfWeek,
+            showWeekends = configToExport.showWeekends
         )
 
         return CourseTableExportModel(
@@ -421,9 +423,33 @@ class CourseConversionRepository(
         )
     }
 
-    /**
-     * 将指定课表下的所有课程数据导出为 ICS 日历文件的内容字符串。
-     */
+    suspend fun captureRecoveryPoint(tableId: String, reason: String): Unit = database.withWriteTransaction {
+        val table = courseTableDao.getCourseTableById(tableId) ?: return@withWriteTransaction
+        val data = exportCourseTableToJson(tableId) ?: error("无法备份现有课表，操作已停止")
+        recoveryStore.save(table, data, reason)
+    }
+
+    suspend fun restoreRecoveryPoint(id: String) {
+        val point = recoveryStore.load(id)
+        val model = CourseTableImportModel(
+            point.data.courses.map { ImportCourseJsonModel(it.id, it.name, it.teacher, it.position,
+                it.day, it.startSection, it.endSection, it.weeks, it.isCustomTime, it.customStartTime,
+                it.customEndTime, it.color, it.remark) }, point.data.timeSlots, point.data.config
+        )
+        validateCourseImport(model)
+        database.withWriteTransaction {
+            val existed = courseTableDao.getCourseTableById(point.tableId) != null
+            if (!existed) {
+                courseTableDao.insert(CourseTable(point.tableId, point.tableName, point.tableCreatedAt))
+            }
+            importCourseTableFromJson(point.tableId, model, createRecoveryPoint = existed, recoveryReason = "恢复前",
+                preserveExistingColors = false)
+        }
+        val current = appSettingsRepository.getAppSettingsOnce()
+        appSettingsRepository.insertOrUpdateAppSettings(current.copy(currentCourseTableId = point.tableId))
+    }
+
+    /** 将指定课表下的所有课程数据导出为 ICS 日历文件的内容字符串。 */
     suspend fun exportToIcsString(tableId: String, alarmMinutes: Int?): String? {
         val courses = courseDao.getCoursesWithWeeksByTableId(tableId).first()
 

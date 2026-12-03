@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.xingheyuzhuan.shiguangschedule.tool.FileManagerCallbacks
+import com.xingheyuzhuan.shiguangschedule.data.repository.CourseRecoveryPoint
 import com.xingheyuzhuan.shiguangschedule.tool.rememberFileManager
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -94,6 +95,7 @@ import shiguangschedule.shared.generated.resources.toast_operation_failed
 import shiguangschedule.shared.generated.resources.toast_operation_success
 import shiguangschedule.shared.generated.resources.upload_24px
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 /**
  * 备份/恢复的目标媒介枚举
@@ -112,6 +114,11 @@ fun BackupScreen(
     val state by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val recoveryPoints by viewModel.recoveryPoints.collectAsState()
+    var selectedRecoveryPoint by remember { mutableStateOf<CourseRecoveryPoint?>(null) }
+    var pendingRestoreBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var showCloudRestoreConfirm by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { viewModel.refreshRecoveryPoints() }
 
     var showConfigDialog by remember { mutableStateOf(false) }
     var showBackupTargetDialog by remember { mutableStateOf(false) }
@@ -127,15 +134,7 @@ fun BackupScreen(
         FileManagerCallbacks(
             onFileImported = { bytes, _ ->
                 if (bytes != null) {
-                    scope.launch {
-                        try {
-                            // 将 ByteArray 转化为 Okio 的 Buffer/BufferedSource
-                            val buffer = Buffer().write(bytes)
-                            viewModel.importFromLocalZip(buffer)
-                        } catch (_: Exception) {
-                            snackbarHostState.showSnackbar(streamOpenFailedMsg)
-                        }
-                    }
+                    pendingRestoreBytes = bytes
                 }
             },
             onFileExported = { success ->
@@ -213,6 +212,27 @@ fun BackupScreen(
                 )
             }
 
+            CardGroup(title = "自动恢复点") {
+                Text("导入、拖拽或恢复前自动保存课表，保留最近 10 份。换手机前请另存本地备份。",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                if (recoveryPoints.isEmpty()) {
+                    Text("还没有恢复点。下次导入、拖拽或恢复时会自动创建。",
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
+                }
+                recoveryPoints.forEach { point ->
+                    val time = Instant.fromEpochMilliseconds(point.createdAt)
+                        .toLocalDateTime(TimeZone.currentSystemDefault()).toString().replace('T', ' ').take(16)
+                    MenuActionItem(
+                        title = point.tableName,
+                        subtitle = "$time · ${point.reason} · ${point.data.courses.size} 门课程",
+                        icon = vectorResource(Res.drawable.download_24px),
+                        enabled = !state.isBusy,
+                        onClick = { selectedRecoveryPoint = point }
+                    )
+                }
+            }
+
             CardGroup(title = stringResource(Res.string.section_service_config)) {
                 MenuActionItem(
                     title = stringResource(Res.string.item_webdav_config),
@@ -226,6 +246,35 @@ fun BackupScreen(
                 )
             }
         }
+    }
+
+    selectedRecoveryPoint?.let { point ->
+        AlertDialog(
+            onDismissRequest = { selectedRecoveryPoint = null },
+            title = { Text("恢复这份课表？") },
+            text = { Text("将恢复「${point.tableName}」的 ${point.data.courses.size} 门课程、作息和学期设置。当前课表也会先保存恢复点。") },
+            confirmButton = { TextButton(onClick = {
+                selectedRecoveryPoint = null
+                viewModel.restoreRecoveryPoint(point.id)
+            }) { Text("恢复课表") } },
+            dismissButton = { TextButton(onClick = { selectedRecoveryPoint = null }) { Text("取消") } }
+        )
+    }
+    if (pendingRestoreBytes != null || showCloudRestoreConfirm) {
+        AlertDialog(
+            onDismissRequest = { pendingRestoreBytes = null; showCloudRestoreConfirm = false },
+            title = { Text("恢复备份？") },
+            text = { Text("备份中的课表和样式将替换本机对应数据。当前课表会先保存为自动恢复点。") },
+            confirmButton = { TextButton(onClick = {
+                val bytes = pendingRestoreBytes
+                pendingRestoreBytes = null
+                val cloud = showCloudRestoreConfirm
+                showCloudRestoreConfirm = false
+                if (cloud) viewModel.restoreFromWebDav()
+                else if (bytes != null) scope.launch { viewModel.importFromLocalZip(Buffer().write(bytes)) }
+            }) { Text("确认恢复") } },
+            dismissButton = { TextButton(onClick = { pendingRestoreBytes = null; showCloudRestoreConfirm = false }) { Text("取消") } }
+        )
     }
 
     if (showConfigDialog) {
@@ -292,7 +341,7 @@ fun BackupScreen(
                 when (target) {
                     BackupTarget.WEBDAV -> {
                         if (state.baseUrl.isNotBlank()) {
-                            viewModel.restoreFromWebDav()
+                            showCloudRestoreConfirm = true
                         } else {
                             scope.launch { snackbarHostState.showSnackbar(webdavUnconfiguredMsg) }
                         }

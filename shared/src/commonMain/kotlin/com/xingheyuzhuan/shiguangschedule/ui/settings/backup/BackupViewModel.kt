@@ -8,6 +8,9 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.AppBackupPackage
 import com.xingheyuzhuan.shiguangschedule.data.repository.BackupMeta
 import com.xingheyuzhuan.shiguangschedule.data.repository.BackupModule
 import com.xingheyuzhuan.shiguangschedule.data.repository.BackupRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.CourseRecoveryStore
+import com.xingheyuzhuan.shiguangschedule.data.repository.CourseConversionRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.BACKUP_VALIDATION_ERROR
 import com.xingheyuzhuan.shiguangschedule.tool.ZipUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -22,6 +25,7 @@ import kotlinx.serialization.json.Json
 import okio.BufferedSink
 import okio.BufferedSource
 import okio.FileSystem
+import okio.Path
 import okio.Path.Companion.toPath
 import okio.SYSTEM
 import okio.buffer
@@ -77,8 +81,30 @@ sealed interface TestResult {
 @KoinViewModel
 class BackupViewModel(
     private val apiConfigRepository: ApiConfigRepository,
-    private val backupRepository: BackupRepository
+    private val backupRepository: BackupRepository,
+    private val courseConversionRepository: CourseConversionRepository,
+    private val recoveryStore: CourseRecoveryStore
 ) : ViewModel() {
+    val recoveryPoints = recoveryStore.points
+
+    fun refreshRecoveryPoints() {
+        viewModelScope.launch { recoveryStore.refresh() }
+    }
+
+    fun restoreRecoveryPoint(id: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, testResult = TestResult.Idle) }
+            try {
+                courseConversionRepository.restoreRecoveryPoint(id)
+                _uiState.update { it.copy(testResult = TestResult.Success) }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(testResult = TestResult.Error("恢复未完成，请尝试其他恢复点。")) }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+                recoveryStore.refresh()
+            }
+        }
+    }
 
     private val _uiState = MutableStateFlow(BackupUiState())
     val uiState: StateFlow<BackupUiState> = _uiState.asStateFlow()
@@ -321,10 +347,13 @@ class BackupViewModel(
     suspend fun importFromLocalZip(source: BufferedSource): Boolean = withContext(Dispatchers.IO) {
         _uiState.update { it.copy(isBusy = true, testResult = TestResult.Idle) }
 
+        var temporaryZip: Path? = null
+        var restoreStarted = false
         try {
             val tempDir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY
             val randomSuffix = Random.nextLong(100000, 999999)
             val tempZipPath = tempDir / "backup_import_$randomSuffix.zip"
+            temporaryZip = tempZipPath
 
             // 将输入流转存为本地临时压缩包文件以便读取 ZipFS
             FileSystem.SYSTEM.sink(tempZipPath).buffer().use { sink ->
@@ -335,8 +364,8 @@ class BackupViewModel(
             val payloadMap = mutableMapOf<String, ByteArray>()
 
             // 使用 Okio ZipFileSystem 读取解压
-            val zipFs = FileSystem.SYSTEM.openZip(tempZipPath)
-            val filesInZip = zipFs.list("/".toPath())
+            FileSystem.SYSTEM.openZip(tempZipPath).use { zipFs ->
+                val filesInZip = zipFs.list("/".toPath())
 
             for (filePath in filesInZip) {
                 val fileName = filePath.name
@@ -352,9 +381,7 @@ class BackupViewModel(
                     }
                 }
             }
-
-            // 清理临时文件
-            FileSystem.SYSTEM.delete(tempZipPath)
+            }
 
             val corruptedMsg = getString(Res.string.backup_err_corrupted)
             val finalMeta = meta ?: throw Exception(corruptedMsg)
@@ -363,16 +390,18 @@ class BackupViewModel(
                 throw Exception(corruptedMsg)
             }
 
-            val availableModules = finalMeta.modules.filter { payloadMap.containsKey(it.key) }
-            val safeMeta = finalMeta.copy(modules = availableModules)
-
-            val packageObj = AppBackupPackage(safeMeta, payloadMap)
+            val packageObj = AppBackupPackage(finalMeta, payloadMap)
+            restoreStarted = true
             backupRepository.restoreFullSoftwareBackup(packageObj).getOrThrow()
 
             _uiState.update { it.copy(isBusy = false, testResult = TestResult.Success) }
             true
         } catch (e: Exception) {
-            val errMsg = e.message ?: ""
+            val errMsg = when {
+                !restoreStarted -> "备份文件无法读取或格式不正确，现有课表未更改。"
+                e.message == BACKUP_VALIDATION_ERROR -> BACKUP_VALIDATION_ERROR
+                else -> "恢复未完成，请检查备份文件和存储空间。可从自动恢复点找回课表。"
+            }
             val failPrefix = getString(Res.string.backup_err_restore_failed_prefix, errMsg)
             _uiState.update {
                 it.copy(
@@ -381,6 +410,8 @@ class BackupViewModel(
                 )
             }
             false
+        } finally {
+            temporaryZip?.let { runCatching { FileSystem.SYSTEM.delete(it, mustExist = false) } }
         }
     }
 }

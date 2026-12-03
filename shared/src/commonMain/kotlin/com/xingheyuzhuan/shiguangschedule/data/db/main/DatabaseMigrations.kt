@@ -18,7 +18,7 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
             """
             CREATE TABLE IF NOT EXISTS `course_table_config` (
                 `courseTableId` TEXT NOT NULL,
-                `showWeekends` INTEGER NOT NULL DEFAULT 0,
+                `showWeekends` INTEGER NOT NULL DEFAULT 1,
                 `semesterStartDate` TEXT,
                 `semesterTotalWeeks` INTEGER NOT NULL DEFAULT 20,
                 `defaultClassDuration` INTEGER NOT NULL DEFAULT 45,
@@ -207,7 +207,7 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
             """
             CREATE TABLE IF NOT EXISTS `course_table_config_new` (
                 `courseTableId` TEXT NOT NULL,
-                `showWeekends` INTEGER NOT NULL DEFAULT 0,
+                `showWeekends` INTEGER NOT NULL DEFAULT 1,
                 `semesterStartDate` TEXT,
                 `semesterTotalWeeks` INTEGER NOT NULL DEFAULT 20,
                 `firstDayOfWeek` INTEGER NOT NULL DEFAULT 1,

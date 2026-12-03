@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.xingheyuzhuan.shiguangschedule.MainActivity
 import com.xingheyuzhuan.shiguangschedule.R
+import com.xingheyuzhuan.shiguangschedule.widget.WidgetCountdown
 import com.xingheyuzhuan.shiguangschedule.widget.WidgetSnapshot
 import com.xingheyuzhuan.shiguangschedule.widget.WidgetCourseProto
 import java.time.LocalDate
@@ -116,7 +117,13 @@ object CompactNativeRenderer {
             val itemRv = RemoteViews(context.packageName, R.layout.widget_item_course_common)
             itemRv.setTextViewText(R.id.tv_course_name, course.name)
             itemRv.setTextViewText(R.id.tv_course_position, course.position)
-            itemRv.setTextViewText(R.id.tv_course_time, "${course.start_time.take(5)}-${course.end_time.take(5)}")
+            // 时间后面带上倒计时（明天的课程不加，没有意义）
+            val timeText = if (isTomorrow) {
+                "${course.start_time.take(5)}-${course.end_time.take(5)}"
+            } else {
+                WidgetCountdown.timeText(course.start_time, course.end_time)
+            }
+            itemRv.setTextViewText(R.id.tv_course_time, timeText)
 
             if (!(course.teacher.isBlank())) {
                 itemRv.setViewVisibility(R.id.tv_course_teacher, View.VISIBLE)
