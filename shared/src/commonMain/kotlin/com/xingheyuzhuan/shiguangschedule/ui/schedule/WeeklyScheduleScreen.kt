@@ -290,21 +290,22 @@ fun WeeklyScheduleScreen(
                 CenterAlignedTopAppBar(
                     title = {
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (composedStyle.backgroundImagePath.isNotEmpty()) {
-                                MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.78f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLowest
-                            },
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
-                            shadowElevation = 1.dp,
-                            modifier = Modifier.clickable {
+                            onClick = {
                                 if (!uiState.isSemesterSet || uiState.semesterStartDate == null) {
                                     onNavigate(Destination.Settings)
                                 } else {
                                     showWeekSelector = true
                                 }
-                            }
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (composedStyle.backgroundImagePath.isNotEmpty()) {
+                                MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLowest
+                            },
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

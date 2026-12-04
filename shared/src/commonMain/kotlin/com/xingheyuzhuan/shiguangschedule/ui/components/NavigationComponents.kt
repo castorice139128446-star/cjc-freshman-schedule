@@ -205,9 +205,9 @@ fun AdaptiveNavigationScaffold(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (isTransparent) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.96f),
+                                color = if (isTransparent) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLowest,
                                 border = if (isTransparent) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                shadowElevation = if (isTransparent) 0.dp else 10.dp,
+                                shadowElevation = if (isTransparent) 0.dp else 8.dp,
                                 tonalElevation = 0.dp
                             ) {
                                 Row(
