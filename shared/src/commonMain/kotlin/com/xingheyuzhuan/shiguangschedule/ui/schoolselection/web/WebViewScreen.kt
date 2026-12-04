@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.BottomAppBar
@@ -24,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -40,9 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.xingheyuzhuan.shiguangschedule.Destination
 import com.xingheyuzhuan.shiguangschedule.data.repository.CourseConversionRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.ImportSemesterSetup
@@ -130,6 +134,8 @@ fun WebViewScreen(
     assetJsPath: String?,
     /** 首次引导：登录成功后自动执行导入，不用用户再点一次 */
     autoImport: Boolean = false,
+    /** 账号或密码输错时，一键返回重新输入教务凭据 */
+    onReenterCredentials: (() -> Unit)? = null,
     viewModel: WebViewModel = koinViewModel()
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -432,14 +438,36 @@ fun WebViewScreen(
                             ) {
                                 Icon(vectorResource(Res.drawable.arrow_forward_24px), contentDescription = stringResource(Res.string.a11y_load))
                             }
-                        } else if (showAddressBarToggleButton) {
-                            IconButton(onClick = {
-                                isEditingUrl = true
-                                val rawUrl = webViewController.currentUrl
-                                inputUrl = if (rawUrl.isBlank() || rawUrl == "about:blank") "" else rawUrl
-                                keyboardController?.show()
-                            }) {
-                                Icon(vectorResource(Res.drawable.link_24px), contentDescription = stringResource(Res.string.a11y_enter_url))
+                        } else {
+                            if (onReenterCredentials != null) {
+                                Surface(
+                                    onClick = {
+                                        bridgeHandler.invalidateImport()
+                                        onReenterCredentials()
+                                    },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(end = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "重填账号",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                            if (showAddressBarToggleButton) {
+                                IconButton(onClick = {
+                                    isEditingUrl = true
+                                    val rawUrl = webViewController.currentUrl
+                                    inputUrl = if (rawUrl.isBlank() || rawUrl == "about:blank") "" else rawUrl
+                                    keyboardController?.show()
+                                }) {
+                                    Icon(vectorResource(Res.drawable.link_24px), contentDescription = stringResource(Res.string.a11y_enter_url))
+                                }
                             }
                         }
 

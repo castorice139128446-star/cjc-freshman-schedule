@@ -27,6 +27,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xingheyuzhuan.shiguangschedule.data.repository.CredentialRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.vectorResource
 import org.koin.compose.koinInject
@@ -74,6 +76,14 @@ fun CredentialGateScreen(
     var autoSubmit by remember { mutableStateOf(true) }
     var isSaving by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+
+    // 返回重填时自动回填上次输入过的学号（密码不回显，方便用户快速修改密码或核对学号）
+    LaunchedEffect(Unit) {
+        val savedUser = credentialRepository.usernameFlow.first()
+        if (savedUser.isNotBlank() && username.isBlank()) {
+            username = savedUser
+        }
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -255,7 +265,7 @@ fun CredentialGateScreen(
             Spacer(Modifier.height(24.dp))
 
             Text(
-                text = "密码使用手机系统级密钥加密后保存在本机，不会上传服务器。\n可在「我的 → 更多 → 教务账号自动填充」里随时清除。",
+                text = "密码使用手机系统级密钥加密后保存在本机，不会上传服务器。\n可在「设置 → 教务自动登录」里随时修改或清除。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

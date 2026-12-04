@@ -191,6 +191,7 @@ fun App() {
                         }
                     },
                     onSkip = {
+                        autoOpenDest = null
                         showGate = false
                         gateChecked = true
                         startResolved = true
@@ -292,7 +293,14 @@ fun App() {
                     onDismiss = ::dismissUpdate
                 )
 
-                AppNavigation(startDestination = startDest)
+                AppNavigation(
+                    startDestination = startDest,
+                    onReenterCredentials = {
+                        autoOpenDest = null
+                        gateChecked = true
+                        showGate = true
+                    }
+                )
             }
         }
     } else {
@@ -301,7 +309,10 @@ fun App() {
 }
 
 @Composable
-fun AppNavigation(startDestination: Destination) {
+fun AppNavigation(
+    startDestination: Destination,
+    onReenterCredentials: () -> Unit = {}
+) {
     val backStack = rememberNavBackStack(
         configuration = navSavedStateConfig,
         startDestination
@@ -326,10 +337,13 @@ fun AppNavigation(startDestination: Destination) {
         }
     }
 
-    val onBack: () -> Unit = remember(backStack) {
+    val onBack: () -> Unit = remember(backStack, onReenterCredentials) {
         {
             if (backStack.size > 1) {
                 backStack.removeAt(backStack.lastIndex)
+            } else if (backStack.lastOrNull() is Destination.WebView) {
+                // 首次引导直接进入教务页时栈底只有 WebView：返回即回到重填账号密码页，避免卡死
+                onReenterCredentials()
             }
         }
     }
@@ -392,6 +406,7 @@ fun AppNavigation(startDestination: Destination) {
                         onNavigate = onNavigate,
                         onNavigatePushed = onNavigatePushed,
                         onBack = onBack,
+                        onReenterCredentials = onReenterCredentials,
                         onNavHideFractionChanged = { navHideFraction = it }
                     )
                 }
@@ -406,6 +421,7 @@ fun ScreenContent(
     onNavigate: (Destination) -> Unit,
     onNavigatePushed: (Destination) -> Unit,
     onBack: () -> Unit,
+    onReenterCredentials: () -> Unit = {},
     onNavHideFractionChanged: (Float) -> Unit
 ) {
     when (targetDest) {
@@ -462,8 +478,12 @@ fun ScreenContent(
             onNavigate, onBack, targetDest.schoolId, targetDest.schoolName, targetDest.categoryNumber, targetDest.resourceFolder
         )
         is Destination.WebView -> WebViewScreen(
-            onNavigate, onBack, targetDest.initialUrl, targetDest.assetJsPath,
-            autoImport = targetDest.autoImport
+            onNavigate = onNavigate,
+            onBack = onBack,
+            initialUrl = targetDest.initialUrl,
+            assetJsPath = targetDest.assetJsPath,
+            autoImport = targetDest.autoImport,
+            onReenterCredentials = onReenterCredentials
         )
         is Destination.AddEditCourse -> AddEditCourseScreen(
             onBack, targetDest.courseId
