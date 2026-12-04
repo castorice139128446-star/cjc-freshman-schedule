@@ -6,11 +6,16 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Url
+import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -85,40 +90,71 @@ data class ApiAsset(
     @SerialName("sha256") val sha256: String = ""
 )
 
-data class UpdateArtifactIntegrity(val size: Long = 0, val sha256: String = "", val versionCode: Int = 0)
+private val apkSha256Pattern = Regex("[A-Fa-f0-9]{64}")
+private val releasePagePattern = Regex("https?://[^/?#\\s]+(?:[/?#]\\S*)?", RegexOption.IGNORE_CASE)
 
-expect object PlatformUpdateStrategy {
-    val isUpdateSupported: Boolean
-    fun parseTargetUrl(response: ApiReleaseResponse): String?
-    fun openUrl(url: String)
+@Serializable
+data class UpdateArtifactIntegrity(val size: Long = 0, val sha256: String = "", val versionCode: Int = 0) {
+    internal val isComplete: Boolean get() = size > 0 && apkSha256Pattern.matches(sha256)
+}
 
-    /**
-     * 应用内下载安装包。
-     *
-     * @param url 下载地址
-     * @param versionTag 版本号标记，用于生成本次专属的缓存文件名
-     *        （避免下载到与上次同名的旧包）
-     * @param onProgress 回调 0..100；-1 表示总长度未知
-     * @return true 表示下载成功
-     */
+internal interface UpdateInstaller {
+    fun canInstallPackages(): Boolean
+    suspend fun hasDownloadedApk(versionTag: String, integrity: UpdateArtifactIntegrity): Boolean
     suspend fun downloadApk(
         url: String,
         versionTag: String,
         integrity: UpdateArtifactIntegrity,
         onProgress: suspend (Int) -> Unit
     ): Boolean
+    suspend fun installDownloadedApk(versionTag: String, integrity: UpdateArtifactIntegrity): Boolean
+}
 
-    /** 下载完成后拉起系统安装器 */
-    suspend fun installDownloadedApk(): Boolean
+private data class UpdateSourceFailure(
+    val url: String,
+    val reason: String,
+    val isCertificateError: Boolean = false,
+    val isHtml: Boolean = false
+) {
+    val summary: String get() = if (isHtml) "$reason（HTML 错误页面）" else reason
+}
 
-    /** 是否已获得「安装未知应用」权限 */
-    fun canInstallPackages(): Boolean
+private val certificateErrorKeywords = listOf("certificate", "SSL", "trust", "CertPath")
 
-    /** 缓存中是否已存在**指定版本**的安装包（避免重复下载，也避免装到上一次的旧包） */
-    fun hasDownloadedApk(versionTag: String, integrity: UpdateArtifactIntegrity): Boolean
+private fun describeSourceException(url: String, exception: Exception): UpdateSourceFailure {
+    val seen = mutableSetOf<Throwable>()
+    val causes = generateSequence<Throwable>(exception) { it.cause }.takeWhile(seen::add).map { cause ->
+        val type = cause::class.simpleName ?: "Exception"
+        val message = cause.message.orEmpty().trim().replace(Regex("\\s+"), " ")
+        if (message.isEmpty()) type else "$type: $message"
+    }.toList()
+    val certificate = causes.lastOrNull { detail ->
+        certificateErrorKeywords.any { detail.contains(it, ignoreCase = true) }
+    }
+    val summary = listOfNotNull(causes.first(), certificate, causes.last()).distinct()
+        .joinToString(" → ") { it.take(140) }
+    return UpdateSourceFailure(url, summary, isCertificateError = certificate != null)
+}
 
-    /** 跳转到「安装未知应用」授权页 */
-    fun openInstallPermissionSettings()
+private fun describeSourceFailures(failures: List<UpdateSourceFailure>): String {
+    val primary = failures.firstOrNull() ?: return "无法连接更新服务器，请检查网络后重试"
+    val headline = if (primary.isCertificateError) {
+        "更新服务器的安全证书异常，暂时无法检查更新"
+    } else {
+        "主更新源检查失败"
+    }
+    val diagnostics = failures.mapIndexed { index, failure ->
+        val label = if (index == 0) "主站" else "备用站"
+        "$label（${Url(failure.url).host}）：${failure.summary}"
+    }.joinToString("\n")
+    return "$headline\n$diagnostics"
+}
+
+internal expect object PlatformUpdateStrategy : UpdateInstaller {
+    val isUpdateSupported: Boolean
+    fun selectTargetAsset(response: ApiReleaseResponse): ApiAsset?
+    fun openUrl(url: String)
+    fun openInstallPermissionSettings(): Boolean
 }
 
 /**
@@ -129,7 +165,7 @@ class UpdateChecker(
     private val httpClient: HttpClient = defaultHttpClient
 ) {
     // Keep manifest integrity tied to both the version and URL, including permission-return retries.
-    private val artifacts = MutableStateFlow<Map<String, UpdateArtifactIntegrity>>(emptyMap())
+    private val artifacts = MutableStateFlow<Map<Pair<String, String>, UpdateArtifactIntegrity>>(emptyMap())
 
     companion object {
         private val updateFlowMutex = Mutex()
@@ -163,111 +199,77 @@ class UpdateChecker(
     suspend fun checkUpdate(
         platform: UpdatePlatform,
         currentVersionName: String
-    ): UpdateStatus = withContext(Dispatchers.IO) {
+    ): UpdateStatus {
         if (!PlatformUpdateStrategy.isUpdateSupported) {
-            return@withContext UpdateStatus.NotSupported
+            return UpdateStatus.NotSupported
         }
+        return checkUpdate(currentVersionName, PlatformUpdateStrategy::selectTargetAsset)
+    }
 
+    internal suspend fun checkUpdate(
+        currentVersionName: String,
+        selectAsset: (ApiReleaseResponse) -> ApiAsset?
+    ): UpdateStatus = withContext(Dispatchers.IO) {
         try {
-            // 依次尝试候选地址，第一个能取到版本信息的就用它。
-            // 只用一个域名的话，那个域名一旦被墙/被污染，更新检查就永远失败。
-            var response: ApiReleaseResponse? = null
-            var lastError: String? = null
-            var sawHtml = false
+            var webFallback: UpdateStatus.Found? = null
+            val failures = mutableListOf<UpdateSourceFailure>()
+            val currentVersion = currentVersionName.trim().removePrefix("v").removePrefix("V")
 
             for (url in UpdateConfig.LATEST_JSON_URLS) {
-                val result = runCatching {
+                val failure = try {
                     val resp = httpClient.get(url)
-
-                    // 关键：先看 HTTP 状态码，再看内容类型。
-                    //
-                    // 不检查的话，错误页（比如 CDN 返回的 401/404 HTML）会被
-                    // 直接丢给 JSON 解析器，报出
-                    //   "Unexpected JSON token ... had '<' instead"
-                    // 这种让人完全看不懂的错误 —— 用户根本不知道是没连上。
+                    val isHtml = resp.contentType()?.match(ContentType.Text.Html) == true
                     if (!resp.status.isSuccess()) {
-                        throw IllegalStateException("HTTP ${resp.status.value}")
-                    }
+                        UpdateSourceFailure(url, "HTTP ${resp.status.value}", isHtml = isHtml)
+                    } else {
+                        val text = resp.bodyAsText()
+                        val head = text.trimStart()
+                        if (!head.startsWith("{") && !head.startsWith("[")) {
+                            UpdateSourceFailure(url, "返回内容不是 JSON", isHtml = isHtml || head.startsWith("<"))
+                        } else {
+                            val release = json.decodeFromString(ApiReleaseResponse.serializer(), text)
+                            if (release.tagName.isBlank()) {
+                                UpdateSourceFailure(url, "更新信息缺少版本号")
+                            } else {
+                                val latestVersion = release.tagName.trim().removePrefix("v").removePrefix("V")
+                                if (!isNewerVersion(latestVersion, currentVersion)) {
+                                    return@withContext UpdateStatus.Latest(currentVersionName)
+                                }
 
-                    val text = resp.bodyAsText()
-                    val head = text.trimStart()
-                    if (!head.startsWith("{") && !head.startsWith("[")) {
-                        // 拿到的不是 JSON（多半是网关/错误页 HTML）
-                        sawHtml = true
-                        throw IllegalStateException("返回内容不是 JSON")
-                    }
+                                val asset = selectAsset(release.copy(assets = release.assets.filter { asset ->
+                                    asset.downloadUrl.isNotBlank() && UpdateArtifactIntegrity(asset.size, asset.sha256).isComplete
+                                }))
+                                if (asset != null) {
+                                    val integrity = UpdateArtifactIntegrity(asset.size, asset.sha256, release.versionCode)
+                                    artifacts.update { it + ((release.tagName to asset.downloadUrl) to integrity) }
+                                    return@withContext UpdateStatus.Found(release.tagName, release.body, asset.downloadUrl, true)
+                                }
 
-                    json.decodeFromString(ApiReleaseResponse.serializer(), text)
+                                if (releasePagePattern.matches(release.htmlUrl) && Url(release.htmlUrl).host.isNotBlank()) {
+                                    if (webFallback == null) {
+                                        webFallback = UpdateStatus.Found(release.tagName, release.body, release.htmlUrl, false)
+                                    }
+                                    continue
+                                }
+                                UpdateSourceFailure(url, "清单缺少完整安装包校验信息或可用下载地址")
+                            }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    describeSourceException(url, e)
                 }
-
-                val body = result.getOrNull()
-                val failure = result.exceptionOrNull()
-                if (failure is CancellationException) throw failure
-                if (failure != null) println("Update check failed: $url; ${failure::class.simpleName}: ${failure.message}")
-                if (body != null && body.tagName.isNotBlank()) {
-                    response = body
-                    break
-                }
-                lastError = result.exceptionOrNull()?.message
+                failures += failure
+                println("Update check failed: $url; ${failure.summary}")
             }
 
-            val info = response
-                ?: return@withContext UpdateStatus.Error(
-                    when {
-                        sawHtml -> "更新服务器返回了错误页面，请稍后重试"
-                        lastError != null -> "无法连接更新服务器（$lastError）"
-                        else -> "无法连接更新服务器，请检查网络后重试"
-                    }
-                )
+            webFallback ?: UpdateStatus.Error(describeSourceFailures(failures))
 
-            if (info.tagName.isBlank()) {
-                return@withContext UpdateStatus.Error("更新信息为空，请稍后重试")
-            }
-
-            val latestVersion = info.tagName.removePrefix("v").removePrefix("V").trim()
-            val currentVersion = currentVersionName.removePrefix("v").removePrefix("V").trim()
-
-            if (!isNewerVersion(latestVersion, currentVersion)) {
-                return@withContext UpdateStatus.Latest(currentVersionName)
-            }
-
-            val downloadUrl = PlatformUpdateStrategy.parseTargetUrl(info)
-            info.assets.forEach { asset ->
-                artifacts.update { it + ("${info.tagName}\n${asset.downloadUrl}" to UpdateArtifactIntegrity(asset.size, asset.sha256, info.versionCode)) }
-            }
-
-            val (targetUrl, isDirectDownload) = if (!downloadUrl.isNullOrEmpty()) {
-                Pair(downloadUrl, true)
-            } else if (info.htmlUrl.isNotBlank()) {
-                Pair(info.htmlUrl, false)
-            } else {
-                return@withContext UpdateStatus.Error("未找到可用的下载地址")
-            }
-
-            UpdateStatus.Found(
-                versionName = info.tagName,
-                changelog = info.body,
-                targetUrl = targetUrl,
-                isDirectDownload = isDirectDownload
-            )
-
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            // 把「证书有问题」单独识别出来。
-            // 不然用户只会看到一句笼统的「连接失败」，完全不知道
-            // 是服务器证书没配好 —— 那种情况换个网络、重启 App 都没用。
-            val msg = (e.message ?: "") + " " + (e.cause?.message ?: "")
-            UpdateStatus.Error(
-                if (msg.contains("certificate", ignoreCase = true) ||
-                    msg.contains("SSL", ignoreCase = true) ||
-                    msg.contains("trust", ignoreCase = true) ||
-                    msg.contains("CertPath", ignoreCase = true)
-                ) {
-                    "更新服务器的安全证书异常，暂时无法检查更新。\n请联系开发者修复证书后再试。"
-                } else {
-                    "连接更新服务器失败，请检查网络后重试"
-                }
-            )
+            UpdateStatus.Error("检查更新失败（${e.message ?: e::class.simpleName}）")
         }
     }
 
@@ -294,56 +296,59 @@ class UpdateChecker(
 
     fun canInstallPackages(): Boolean = PlatformUpdateStrategy.canInstallPackages()
 
-    fun openInstallPermissionSettings() = PlatformUpdateStrategy.openInstallPermissionSettings()
+    fun openInstallPermissionSettings(): Boolean = PlatformUpdateStrategy.openInstallPermissionSettings()
+
+    internal fun artifactIntegrity(versionTag: String, url: String): UpdateArtifactIntegrity? =
+        artifacts.value[versionTag to url]
 
     /**
      * 执行「下载 → 安装」整条流程。
      *
-     * 关键行为：**全程不会重复下载**。
      * - 没有安装权限时先去下载，下完再返回 [UpdateFlowResult.NeedPermission]
-     * - 用户去授权回来后，调用本函数会检测到包已在缓存中，**直接安装，不再下载**
      *
+     * @param integrity 重建后可用保存的清单校验信息恢复请求
+     * @param allowDownload 授权返回时设为 false，只使用已验证缓存。缓存失效后可由用户重试下载。
      * @param onProgress 下载进度回调 0..100（-1 表示长度未知）；包已存在时不会触发
      */
     suspend fun runUpdateFlow(
         url: String,
         versionTag: String,
+        integrity: UpdateArtifactIntegrity? = null,
+        allowDownload: Boolean = true,
+        onProgress: suspend (Int) -> Unit
+    ): UpdateFlowResult = runUpdateFlow(url, versionTag, integrity, allowDownload, PlatformUpdateStrategy, onProgress)
+
+    internal suspend fun runUpdateFlow(
+        url: String,
+        versionTag: String,
+        integrity: UpdateArtifactIntegrity?,
+        allowDownload: Boolean,
+        installer: UpdateInstaller,
         onProgress: suspend (Int) -> Unit
     ): UpdateFlowResult = withContext(Dispatchers.IO) {
-      updateFlowMutex.withLock {
-        try {
-            val integrity = artifacts.value["$versionTag\n$url"]
-                ?: return@withLock UpdateFlowResult.DownloadFailed
-            if (integrity.size <= 0 || !integrity.sha256.matches(Regex("[A-Fa-f0-9]{64}"))) {
-                return@withLock UpdateFlowResult.DownloadFailed
-            }
-            // 关键：只有当缓存里的包确实是「本次这个版本」时才算已下载，
-            // 否则一律重新下载。这样绝不会把上一次的旧包装上去。
-            val alreadyDownloaded = PlatformUpdateStrategy.hasDownloadedApk(versionTag, integrity)
-
-            if (!PlatformUpdateStrategy.canInstallPackages()) {
-                if (!alreadyDownloaded) {
-                    val ok = PlatformUpdateStrategy.downloadApk(url, versionTag, integrity, onProgress)
-                    if (!ok) return@withLock UpdateFlowResult.DownloadFailed
+        updateFlowMutex.withLock {
+            try {
+                val expected = integrity ?: artifactIntegrity(versionTag, url)
+                if (url.isBlank() || expected == null || !expected.isComplete) {
+                    return@withLock UpdateFlowResult.DownloadFailed
                 }
-                return@withLock UpdateFlowResult.NeedPermission
+                if (!installer.hasDownloadedApk(versionTag, expected) &&
+                    (!allowDownload || !installer.downloadApk(url, versionTag, expected, onProgress))) {
+                    return@withLock UpdateFlowResult.DownloadFailed
+                }
+                currentCoroutineContext().ensureActive()
+                if (!installer.canInstallPackages()) return@withLock UpdateFlowResult.NeedPermission
+                if (installer.installDownloadedApk(versionTag, expected)) {
+                    UpdateFlowResult.InstallLaunched
+                } else {
+                    UpdateFlowResult.InstallFailed
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                UpdateFlowResult.DownloadFailed
             }
-
-            if (!alreadyDownloaded) {
-                val ok = PlatformUpdateStrategy.downloadApk(url, versionTag, integrity, onProgress)
-                if (!ok) return@withLock UpdateFlowResult.DownloadFailed
-            }
-
-            if (PlatformUpdateStrategy.installDownloadedApk()) {
-                UpdateFlowResult.InstallLaunched
-            } else {
-                UpdateFlowResult.InstallFailed
-            }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            UpdateFlowResult.DownloadFailed
         }
-      }
     }
 }
 

@@ -5,10 +5,11 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableDao
 import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import androidx.room3.withWriteTransaction
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport
-import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.CourseTableImportModel
-import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.ImportCourseJsonModel
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.SingleTablePack
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.TotalAppBackupEnvelope
+import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleGridStyleProto
+import com.xingheyuzhuan.shiguangschedule.data.model.toCompose
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.first
@@ -54,6 +55,14 @@ data class ModuleInfo(
     val schemaVersion: Int
 )
 
+/** 课表模块已提交，随后写入样式失败。 */
+internal class StyleRestoreException(cause: Throwable) : IllegalStateException(
+    "课表已恢复，但样式恢复失败（${cause.message ?: cause}）",
+    cause
+) {
+    val reason: String = cause.message ?: cause.toString()
+}
+
 /**
  * 备份与恢复的中央总仓库（KMP 共享层）
  * 职责：调度各业务模块的原子化备份与恢复，确保全软件数据的一致性与扩展性。
@@ -67,7 +76,8 @@ class BackupRepository(
     private val courseConversionRepository: CourseConversionRepository,
     private val appSettingsRepository: AppSettingsRepository,
     private val styleSettingsRepository: StyleSettingsRepository,
-    private val database: MainAppDatabase
+    private val database: MainAppDatabase,
+    private val recoveryStore: CourseRecoveryStore
 ) {
 
     /**
@@ -114,7 +124,11 @@ class BackupRepository(
     /**
      * 原子化分发恢复网关
      */
-    suspend fun restoreFullSoftwareBackup(backupPackage: AppBackupPackage): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun restoreFullSoftwareBackup(backupPackage: AppBackupPackage): Result<Unit> =
+        recoveryStore.protectDuringRestore { restoreBackupModules(backupPackage) }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private suspend fun restoreBackupModules(backupPackage: AppBackupPackage): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             // 所有模块先解码校验，避免先覆盖课表后才发现样式已损坏。
             try {
@@ -122,30 +136,29 @@ class BackupRepository(
             } catch (_: Exception) {
                 return@withContext Result.failure(IllegalArgumentException(BACKUP_VALIDATION_ERROR))
             }
-            backupPackage.meta.modules.forEach { info ->
-                when (info.key) {
-                    BackupModule.COURSE.key -> {
-                        if (info.schemaVersion > CourseImportExport.COURSE_SCHEMA_VERSION) {
-                            return@withContext Result.failure(IllegalStateException(getString(Res.string.backup_err_version_too_new)))
-                        }
-                    }
-                    BackupModule.STYLE.key -> {
-                        if (info.schemaVersion > StyleSettingsRepository.STYLE_SCHEMA_VERSION) {
-                            return@withContext Result.failure(IllegalStateException(getString(Res.string.backup_err_version_too_new)))
-                        }
-                    }
+            val modules = backupPackage.meta.modules.map { it.key }
+            val styleData = backupPackage.payloadMap[BackupModule.STYLE.key]?.takeIf { BackupModule.STYLE.key in modules }
+            val courseData = backupPackage.payloadMap[BackupModule.COURSE.key]?.takeIf { BackupModule.COURSE.key in modules }
+            if (courseData != null) {
+                val targetColorSize = styleData?.let { bytes ->
+                    val envelope = CourseImportExport.cbor.decodeFromByteArray(StyleBackupEnvelope.serializer(), bytes)
+                    ScheduleGridStyleProto.ADAPTER.decode(envelope.styleProtoBytes).toCompose().courseColorMaps.size
                 }
+                val courseResult = restoreCourseModule(courseData, targetColorSize)
+                if (courseResult.isFailure) return@withContext courseResult
             }
-            backupPackage.meta.modules.forEach { info ->
-                val data = backupPackage.payloadMap.getValue(info.key)
-                val result = when (info.key) {
-                    BackupModule.COURSE.key -> restoreAllCourseTablesCbor(data)
-                    BackupModule.STYLE.key -> restoreAppStyleBytes(data)
-                    else -> Result.success(Unit)
+            if (styleData != null) {
+                val styleResult = restoreAppStyleBytes(styleData)
+                val failure = styleResult.exceptionOrNull()
+                if (failure is CancellationException) throw failure
+                if (failure != null && courseData != null) {
+                    return@withContext Result.failure(StyleRestoreException(failure))
                 }
-                if (result.isFailure) return@withContext result
+                return@withContext styleResult
             }
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -178,8 +191,14 @@ class BackupRepository(
         }
     }
 
+    suspend fun restoreAllCourseTablesCbor(cborBytes: ByteArray): Result<Unit> =
+        recoveryStore.protectDuringRestore { restoreCourseModule(cborBytes, targetColorSize = null) }
+
     @OptIn(ExperimentalSerializationApi::class)
-    suspend fun restoreAllCourseTablesCbor(cborBytes: ByteArray): Result<Unit> = withContext(Dispatchers.IO) {
+    private suspend fun restoreCourseModule(
+        cborBytes: ByteArray,
+        targetColorSize: Int?
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             if (cborBytes.isEmpty()) {
                 return@withContext Result.failure(IllegalArgumentException(getString(Res.string.backup_err_empty)))
@@ -199,14 +218,14 @@ class BackupRepository(
             database.withWriteTransaction {
                 val existing = courseTableRepository.getAllCourseTables().first()
                 val previousConfigs = existing.associate { it.id to appSettingsRepository.getCourseConfigOnce(it.id) }
-                existing.forEach { courseConversionRepository.captureRecoveryPoint(it.id, "恢复备份前") }
+                courseConversionRepository.captureRecoveryPoints(existing, "恢复备份前")
                 existing.forEach { courseTableDao.delete(it) }
                 envelope.allTables.forEach { pack ->
                     courseTableDao.insert(CourseTable(pack.tableId, pack.tableName, pack.createdAt))
                     val model = pack.tableData.toImportModel()
                     val config = model.config?.copy(showWeekends = model.config.showWeekends ?: previousConfigs[pack.tableId]?.showWeekends ?: true)
                     courseConversionRepository.importCourseTableFromJson(pack.tableId, model.copy(config = config),
-                        createRecoveryPoint = false, preserveExistingColors = false)
+                        createRecoveryPoint = false, preserveExistingColors = false, targetColorSize = targetColorSize)
                 }
             }
 
@@ -221,6 +240,8 @@ class BackupRepository(
             appSettingsRepository.insertOrUpdateAppSettings(currentSettings.copy(currentCourseTableId = finalTableId))
 
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -272,6 +293,8 @@ class BackupRepository(
                 envelope.styleProtoBytes
             }
             styleSettingsRepository.restoreRawStyleBytes(migratedProtoBytes)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

@@ -34,6 +34,7 @@ object AutoPilotScript {
     (function() {
         var DONE_KEY = '$STEP_KEY';
         var ENABLED = ${if (maxStep >= 1) "true" else "false"};
+        var MAX_POLLS = 120;
 
         // 找到链接后，隔这么久复查一次确认没变（防抖）；确认后立即点击
         var STABLE_GAP_MS = 400;
@@ -43,11 +44,10 @@ object AutoPilotScript {
         function ssGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
         function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }
 
-        // 这一页「开始观察」的时间必须跟着页面走，不能跟着本次注入走：
-        // 外层会周期性重新注入脚本，若按注入时刻计时就永远攒不够观察时间。
-        var pageStartKey = '__laodaPageStartAt';
-        if (!window[pageStartKey]) window[pageStartKey] = Date.now();
-        var startedAt = window[pageStartKey];
+        if (!ENABLED || window.__laodaAutoPilotStopped || ssGet(DONE_KEY) === '1' ||
+                window.__laodaAutoPilotTimer != null) return;
+
+        var startedAt = Date.now();
 
         function visible(el) {
             if (!el) return false;
@@ -160,10 +160,18 @@ object AutoPilotScript {
 
         var lastEl = null;
         var lastSeenAt = 0;
+        var polls = 0;
+
+        function stop() {
+            clearInterval(window.__laodaAutoPilotTimer);
+            delete window.__laodaAutoPilotTimer;
+            window.__laodaAutoPilotStopped = true;
+            window.removeEventListener('pagehide', stop);
+            window.removeEventListener('beforeunload', stop);
+        }
 
         function tick() {
-            if (!ENABLED) return;
-            if (ssGet(DONE_KEY) === '1') return;
+            if (ssGet(DONE_KEY) === '1') { stop(); return; }
 
             // 页面还没解析完就等（比死等更快也更准）
             if (document.readyState === 'loading') return;
@@ -186,18 +194,19 @@ object AutoPilotScript {
             if ((now - startedAt) < MIN_OBSERVE_MS) return;
             if ((now - lastSeenAt) < STABLE_GAP_MS) return;
 
-            ssSet(DONE_KEY, '1');
-            doClick(el);
+            if (doClick(el)) {
+                ssSet(DONE_KEY, '1');
+                stop();
+            }
         }
 
-        var timer = setInterval(function() {
+        window.__laodaAutoPilotTimer = setInterval(function() {
             try { tick(); } catch (e) {}
+            if (++polls >= MAX_POLLS) stop();
         }, 250);
 
-        window.addEventListener('beforeunload', function() {
-            try { clearInterval(timer); } catch (e) {}
-            try { delete window[pageStartKey]; } catch (e) {}
-        });
+        window.addEventListener('pagehide', stop);
+        window.addEventListener('beforeunload', stop);
     })();
     """.trimIndent()
 

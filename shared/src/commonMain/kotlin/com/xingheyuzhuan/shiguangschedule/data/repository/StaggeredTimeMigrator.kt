@@ -9,11 +9,13 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.Course
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseDao
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableConfig
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableDao
+import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTimeBinding.TargetType
 import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeSlot
 import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeSlotDao
 import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeTable
 import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeTableDao
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -21,10 +23,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.Month
-import kotlinx.datetime.TimeZone
 import kotlinx.datetime.format
 import kotlinx.datetime.format.char
-import kotlinx.datetime.todayIn
 import org.koin.core.annotation.Named
 import org.koin.core.annotation.Single
 import kotlin.time.Clock
@@ -130,6 +130,14 @@ class StaggeredTimeMigrator(
             "20:30" to "22:10"
         )
 
+        private val LEGACY_SLOTS = listOf(
+            "10:00" to "11:40",
+            "12:10" to "13:50",
+            "16:00" to "17:40",
+            "18:00" to "19:30",
+            "20:30" to "22:00"
+        )
+
         private val GROUP_A_BUILDINGS = setOf(1, 3, 4)
         private val GROUP_B_BUILDINGS = setOf(2, 5, 6, 7)
 
@@ -196,15 +204,10 @@ class StaggeredTimeMigrator(
         }
     }
 
-    init {
-        // 启动即异步执行，不阻塞 UI；任何异常都不会影响 App 启动
-        CoroutineScope(Dispatchers.IO).launch {
-            runMigrationIfNeeded()
-        }
-        // 开学日期迁移：与错峰迁移各自独立跑，一个失败不影响另一个
-        CoroutineScope(Dispatchers.IO).launch {
-            runSemesterStartMigrationIfNeeded()
-        }
+    // 两项迁移独立执行，启动界面无需等待。
+    internal val startupMigration = CoroutineScope(Dispatchers.IO).launch {
+        launch { runMigrationIfNeeded() }
+        launch { runSemesterStartMigrationIfNeeded() }
     }
 
     /**
@@ -218,6 +221,7 @@ class StaggeredTimeMigrator(
 
             var migratedTables = 0
             var migratedCourses = 0
+            var failedTables = 0
 
             // 逐张课表迁移：单张课表失败不影响其他课表
             courseTableDao.getAllCourseTables().first().forEach { table ->
@@ -225,18 +229,24 @@ class StaggeredTimeMigrator(
                     val (tableMigrated, coursesDelta) = migrateTable(table.id)
                     if (tableMigrated) migratedTables += 1
                     migratedCourses += coursesDelta
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
+                    failedTables += 1
                     println("错峰时间迁移：课表 ${table.id} 迁移失败：${e.message}")
                 }
             }
 
-            // 全部跑完（哪怕个别课表失败）才写标记：
-            // 写进去的时间都是准确的，成功的部分重启后不会被重复处理，失败的部分下次启动再试
-            dataStore.edit { prefs ->
-                prefs[KEY_MIGRATION_VERSION] = STAGGERED_TIME_MIGRATION_VERSION
+            // 失败时保留旧标记，让下次启动重试。
+            if (failedTables == 0) {
+                dataStore.edit { prefs ->
+                    prefs[KEY_MIGRATION_VERSION] = STAGGERED_TIME_MIGRATION_VERSION
+                }
             }
-            println("错峰时间迁移完成：处理 $migratedTables 张课表、$migratedCourses 门课程")
+            println("错峰时间迁移：处理 $migratedTables 张课表、$migratedCourses 门课程，$failedTables 张失败")
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             // 兜底：迁移彻底失败也不影响 App 启动，且不写标记，下次启动重试
             println("错峰时间迁移失败：${e.message}")
@@ -282,23 +292,34 @@ class StaggeredTimeMigrator(
             // 逐张课表迁移：单张课表失败不影响其他课表
             courseTableDao.getAllCourseTables().first().forEach { table ->
                 try {
-                    appSettingsRepository.insertOrUpdateCourseConfig(
-                        currentSemesterStartConfig(table.id, displayDate)
-                    )
+                    database.withWriteTransaction {
+                        val current = appSettingsRepository.getCourseConfigOnce(table.id)
+                        val date = displayDate.format(SEMESTER_START_DATE_FORMATTER)
+                        if (current?.semesterStartDate != date) {
+                            appSettingsRepository.insertOrUpdateCourseConfig(
+                                (current ?: CourseTableConfig(courseTableId = table.id))
+                                    .copy(semesterStartDate = date)
+                            )
+                        }
+                    }
                     migratedTables += 1
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     failedTables += 1
                     println("开学日期迁移：课表 ${table.id} 迁移失败：${e.message}")
                 }
             }
 
-            // 全部跑完（哪怕个别课表失败）才写标记：
-            // 成功的那部分重启后不会被重复处理，失败的部分下次启动再试
-            dataStore.edit { prefs ->
-                prefs[KEY_SEMESTER_START_MIGRATION_VERSION] = SEMESTER_START_MIGRATION_VERSION
+            if (failedTables == 0) {
+                dataStore.edit { prefs ->
+                    prefs[KEY_SEMESTER_START_MIGRATION_VERSION] = SEMESTER_START_MIGRATION_VERSION
+                }
             }
             println(semesterStartMigrationSummary(migratedTables, failedTables, displayDate))
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             // 兜底：迁移彻底失败也不影响 App 启动，且不写标记，下次启动重试
             println("开学日期迁移失败：${e.message}")
@@ -316,25 +337,6 @@ class StaggeredTimeMigrator(
     // 自动判断容易把学期认错（实测曾算出 2028-02-20），所以先写死。
     return LocalDate(2026, Month.SEPTEMBER, 1)
 }
-
-    /**
-     * 取该课表的配置并把开学日期改成 [displayDate]。
-     *
-     * 走的是既有写入路径（`AppSettingsRepository.insertOrUpdateCourseConfig`），
-     * 因此「配置不存在就按默认模板建一条」和「周末/首日约束」都由它统一处理；
-     * `semesterStartDate` 是 `String?`，格式 `"yyyy-MM-dd"`，由
-     * [SEMESTER_START_DATE_FORMATTER] 保证。
-     */
-    private suspend fun currentSemesterStartConfig(
-        tableId: String,
-        displayDate: LocalDate
-    ): CourseTableConfig {
-        val dateText = displayDate.format(SEMESTER_START_DATE_FORMATTER)
-        val existing = appSettingsRepository.getCourseConfigOnce(tableId)
-        // 没有配置行时用默认模板补齐：只设置开学日期，其它字段保持仓库默认值
-        return (existing ?: CourseTableConfig(courseTableId = tableId))
-            .copy(semesterStartDate = dateText)
-    }
 
     /** 迁移报表：成功/失败张数与实际写入的开学日期 */
     private fun semesterStartMigrationSummary(
@@ -355,72 +357,63 @@ class StaggeredTimeMigrator(
      *
      * @return Pair(是否真的改写过课程, 成功改写的课程数)
      */
-    private suspend fun migrateTable(tableId: String): Pair<Boolean, Int> {
+    private suspend fun migrateTable(tableId: String): Pair<Boolean, Int> = database.withWriteTransaction {
+        val binding = database.courseTimeBindingDao().getBindingByCourseTableId(tableId)
+        if (binding != null && (binding.targetType != TargetType.SINGLE || binding.targetId != tableId)) {
+            return@withWriteTransaction false to 0
+        }
+
+        val existingTable = timeTableDao.getTimeTableById(tableId)
+        if (!existingTable?.name.isNullOrBlank()) return@withWriteTransaction false to 0
+
+        val slots = timeSlotDao.getTimeSlotsOnceByTimeTableId(tableId)
         val courses = courseDao.getCoursesByTableIdOnce(tableId)
+        val sectionCourses = courses.filterNot {
+            it.isCustomTime && !it.customStartTime.isNullOrBlank() && !it.customEndTime.isNullOrBlank()
+        }
+        if (sectionCourses.isEmpty() || sectionCourses.any {
+            val start = it.startSection ?: 1
+            start !in 1..LEGACY_SLOTS.size || (it.endSection ?: start) !in start..LEGACY_SLOTS.size
+        }) return@withWriteTransaction false to 0
 
-        val stats = mutableMapOf("A" to 0, "B" to 0)
-        var updated = 0
+        // 没有作息时，至少需要课程地点能识别出旧导入使用的楼宇格式。
+        val matchesLegacy = if (slots.isEmpty()) {
+            sectionCourses.any { LEADING_DIRECTION_BUILDING_REGEX.containsMatchIn(it.position) }
+        } else {
+            slots.map { it.number } == (1..LEGACY_SLOTS.size).toList() &&
+                slots.map { it.startTime to it.endTime } == LEGACY_SLOTS
+        }
+        if (!matchesLegacy) return@withWriteTransaction false to 0
 
-        courses.forEach { course ->
-            try {
-                // 用户已有的自定义时间一律不动
-                if (course.isCustomTime &&
-                    !course.customStartTime.isNullOrBlank() &&
-                    !course.customEndTime.isNullOrBlank()
-                ) {
-                    return@forEach
-                }
-
-                val group = groupOfCourse(course)
-                stats[group] = (stats[group] ?: 0) + 1
-
-                // startSection 可空，按约定兜底到 1；末节取不到就与起始节相同
-                val startSlot = slotOf(group, course.startSection ?: 1) ?: return@forEach
-                val endSlot = slotOf(group, course.endSection ?: course.startSection ?: 1) ?: startSlot
-
+        val coursesByGroup = sectionCourses.groupBy(::groupOfCourse)
+        coursesByGroup.forEach { (group, groupCourses) ->
+            groupCourses.forEach { course ->
+                val start = course.startSection ?: 1
                 courseDao.update(
-                    // position 保持原样：导入的是什么就是什么
                     course.copy(
                         isCustomTime = true,
-                        customStartTime = startSlot.first,
-                        customEndTime = endSlot.second
+                        customStartTime = checkNotNull(slotOf(group, start)).first,
+                        customEndTime = checkNotNull(slotOf(group, course.endSection ?: start)).second
                     )
                 )
-                updated++
-            } catch (e: Exception) {
-                // 逐条容错：任何一门课出错都只跳过它自己
-                println("错峰时间迁移：课程 ${course.id} 处理失败：${e.message}")
             }
         }
 
-        if (updated == 0) return false to 0
-
-        // 多数派那一组作为该课表的预设作息（A 组多于 B 组才用 A，否则用 B）
-        val mainGroup = if ((stats["A"] ?: 0) > (stats["B"] ?: 0)) "A" else "B"
-
-        database.withWriteTransaction {
-            // 专属作息表必须先存在，否则 time_slots 的外键插不进去
-            val existingTable = timeTableDao.getTimeTableById(tableId)
+        val mainGroup = if (coursesByGroup["A"].orEmpty().size > coursesByGroup["B"].orEmpty().size) "A" else "B"
+        if (existingTable == null) {
             timeTableDao.insertOrUpdate(
                 TimeTable(
                     id = tableId,
                     name = null,
-                    createdAt = existingTable?.createdAt ?: Clock.System.now().toEpochMilliseconds(),
-                    defaultClassDuration = existingTable?.defaultClassDuration ?: 45,
-                    defaultBreakDuration = existingTable?.defaultBreakDuration ?: 10
+                    createdAt = Clock.System.now().toEpochMilliseconds(),
+                    defaultClassDuration = 45,
+                    defaultBreakDuration = 10
                 )
             )
-
-            // 只覆盖 5 个大节的时间，保留用户自己起的别名
-            val aliasByNumber = timeSlotDao.getTimeSlotsOnceByTimeTableId(tableId)
-                .associate { it.number to it.alias }
-            val newSlots = timeSlotsOf(mainGroup, tableId).map { slot ->
-                slot.copy(alias = aliasByNumber[slot.number])
-            }
-            timeSlotDao.deleteTimeSlotsGreaterThan(tableId, newSlots.size)
-            timeSlotDao.insertAll(newSlots)
         }
+        val aliasByNumber = slots.associate { it.number to it.alias }
+        timeSlotDao.insertAll(timeSlotsOf(mainGroup, tableId).map { it.copy(alias = aliasByNumber[it.number]) })
 
-        return true to updated
+        true to sectionCourses.size
     }
 }

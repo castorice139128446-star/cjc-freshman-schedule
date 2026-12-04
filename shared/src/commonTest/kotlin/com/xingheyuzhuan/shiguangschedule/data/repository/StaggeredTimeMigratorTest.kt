@@ -116,7 +116,7 @@ class StaggeredTimeMigratorTest {
 
             // 与迁移实现同一套取时间逻辑
             val startSlot = StaggeredTimeMigrator.slotOf(actualGroup, start)!!
-            val endSlot = StaggeredTimeMigrator.slotOf(actualGroup, end) ?: startSlot
+            val endSlot = StaggeredTimeMigrator.slotOf(actualGroup, end)!!
             assertEquals(expected, startSlot.first to endSlot.second, "$name @$position 的时间不符")
         }
     }
@@ -127,7 +127,7 @@ class StaggeredTimeMigratorTest {
         val group = StaggeredTimeMigrator.groupOfCourse(c)
         // 迁移实现里对 null 的处理：起始节 ?: 1，结束节 ?: 起始节 ?: 1
         val startSlot = StaggeredTimeMigrator.slotOf(group, c.startSection ?: 1)!!
-        val endSlot = StaggeredTimeMigrator.slotOf(group, c.endSection ?: c.startSection ?: 1) ?: startSlot
+        val endSlot = StaggeredTimeMigrator.slotOf(group, c.endSection ?: c.startSection ?: 1)!!
         assertEquals("10:00" to "11:40", startSlot.first to endSlot.second)
     }
 

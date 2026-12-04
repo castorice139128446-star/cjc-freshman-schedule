@@ -58,14 +58,10 @@ object TinyNativeRenderer {
 
             rv.setTextViewText(R.id.tv_course_name, nextCourse.name)
 
-            // 2x1 空间有限：这一行直接显示倒计时（比时间区间更有用）
-            val countdown = WidgetCountdown.suffix(nextCourse.start_time, nextCourse.end_time, now)
-            val timeText = if (countdown.isNotBlank()) {
-                countdown.removePrefix(" · ")
-            } else {
-                "${nextCourse.start_time.take(5)} - ${nextCourse.end_time.take(5)}"
-            }
-            rv.setTextViewText(R.id.tv_course_time, timeText)
+            rv.setTextViewText(
+                R.id.tv_course_time,
+                WidgetCountdown.timeText(nextCourse.start_time, nextCourse.end_time)
+            )
             rv.setTextViewText(R.id.tv_course_position, nextCourse.position)
 
             // 剩余课程数统计 (基于原始列表索引)
@@ -76,7 +72,7 @@ object TinyNativeRenderer {
             // 颜色渲染
             val style = snapshot.style
             val colorInt = nextCourse.color_int
-            if (style != null && colorInt < style.course_color_maps.size) {
+            if (style != null && colorInt in style.course_color_maps.indices) {
                 val colorPair = style.course_color_maps[colorInt]
                 rv.setInt(R.id.bubble_bg_image, "setColorFilter", colorPair.light_color.toInt())
                 rv.setInt(R.id.bubble_bg_image_dark, "setColorFilter", colorPair.dark_color.toInt())

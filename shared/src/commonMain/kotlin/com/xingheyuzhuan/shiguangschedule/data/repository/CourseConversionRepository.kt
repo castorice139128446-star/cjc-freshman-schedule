@@ -24,9 +24,7 @@ import com.xingheyuzhuan.shiguangschedule.tool.CalendarAccountManager
 import com.xingheyuzhuan.shiguangschedule.tool.IcsExportTool
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalTime
 import org.koin.core.annotation.Single
-import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -47,66 +45,6 @@ class CourseConversionRepository(
     private val courseTableDao: CourseTableDao,
     private val recoveryStore: CourseRecoveryStore
 ) {
-    private val timeRegex = Regex("^(0[0-9]|1[0-9]|2[0-3]):[0-5][0-9]$")
-
-    private fun parseToMinutes(timeStr: String): Int {
-        val time = LocalTime.parse(timeStr)
-        return time.hour * 60 + time.minute
-    }
-
-    private fun validateTimeSlotsOrThrow(timeSlots: List<TimeSlotJsonModel>) {
-        if (timeSlots.isEmpty()) return
-
-        val sortedSlots = timeSlots.sortedBy { it.number }
-        var lastEndTimeInMinutes = -1
-
-        sortedSlots.forEachIndexed { index, slot ->
-            val expectedNumber = index + 1
-            if (slot.number != expectedNumber) {
-                throw IllegalArgumentException("时间段编号不连续或未从1开始")
-            }
-
-            if (!timeRegex.matches(slot.startTime) || !timeRegex.matches(slot.endTime)) {
-                throw IllegalArgumentException("时间格式错误")
-            }
-
-            val startMinutes = parseToMinutes(slot.startTime)
-            val endMinutes = parseToMinutes(slot.endTime)
-
-            if (startMinutes >= endMinutes) {
-                throw IllegalArgumentException("开始时间必须早于结束时间")
-            }
-
-            if (lastEndTimeInMinutes != -1 && startMinutes < lastEndTimeInMinutes) {
-                throw IllegalArgumentException("时间段配置存在重叠")
-            }
-
-            lastEndTimeInMinutes = endMinutes
-        }
-    }
-
-    private fun validateCustomCourseTimeOrThrow(course: ImportCourseJsonModel) {
-        if (!course.isCustomTime) return
-
-        val startTime = course.customStartTime
-        val endTime = course.customEndTime
-
-        if (startTime.isNullOrBlank() || endTime.isNullOrBlank()) {
-            throw IllegalArgumentException("自定义时间不能为空")
-        }
-
-        if (!timeRegex.matches(startTime) || !timeRegex.matches(endTime)) {
-            throw IllegalArgumentException("自定义时间格式错误")
-        }
-
-        val startMinutes = parseToMinutes(startTime)
-        val endMinutes = parseToMinutes(endTime)
-
-        if (startMinutes >= endMinutes) {
-            throw IllegalArgumentException("自定义开始时间必须早于结束时间")
-        }
-    }
-
     /**
      * 读出该课表现有课程「课程名 → 颜色索引」的映射。
      *
@@ -165,7 +103,7 @@ class CourseConversionRepository(
         val trimmedName = jsonCourse.name.trim()
         val existingColor = nameToColorMap[trimmedName]
 
-        if (existingColor != null) return existingColor
+        if (existingColor != null && existingColor in 0 until colorSize) return existingColor
 
         val importedColor = jsonCourse.color
         val finalColor = if (importedColor != null && importedColor in 0 until colorSize) {
@@ -196,16 +134,14 @@ class CourseConversionRepository(
         courseTableJsonModel: CourseTableImportModel,
         createRecoveryPoint: Boolean = true,
         recoveryReason: String = "导入前",
-        preserveExistingColors: Boolean = true
+        preserveExistingColors: Boolean = true,
+        targetColorSize: Int? = null
     ) = database.withWriteTransaction {
         validateCourseImport(courseTableJsonModel)
-        courseTableJsonModel.courses.forEach { validateCustomCourseTimeOrThrow(it) }
-        courseTableJsonModel.timeSlots?.let { validateTimeSlotsOrThrow(it) }
 
         if (createRecoveryPoint) captureRecoveryPoint(tableId, recoveryReason)
 
-        val currentStyle = styleSettingsRepository.styleFlow.first()
-        val colorSize = currentStyle.courseColorMaps.size
+        val colorSize = targetColorSize ?: styleSettingsRepository.getStyleOnce().courseColorMaps.size
 
         // 处理课程数据（始终清空原有课程）
         // 记住「同名课程原来的颜色」，这样重新导入时同一门课颜色不会变。
@@ -221,16 +157,16 @@ class CourseConversionRepository(
         courseTableJsonModel.courses.forEach { jsonCourse ->
             val courseId = jsonCourse.id ?: Uuid.random().toString()
 
-            val courseIndex = if (!preserveExistingColors && jsonCourse.color != null) jsonCourse.color else getOrAssignColorByName(
-                jsonCourse = jsonCourse,
-                colorSize = colorSize,
-                nameToColorMap = nameToColorMap,
-                getNextAutoColor = {
-                    val idx = nextFreeColorIndex(nameToColorMap.values.toSet(), colorSize, colorOffset)
-                    colorOffset = idx + 1
-                    idx
+            val importedColor = jsonCourse.color
+            val courseIndex = if (!preserveExistingColors && importedColor != null && importedColor in 0 until colorSize) {
+                importedColor
+            } else {
+                getOrAssignColorByName(jsonCourse, colorSize, nameToColorMap) {
+                    val index = nextFreeColorIndex(nameToColorMap.values.toSet(), colorSize, colorOffset)
+                    colorOffset = index + 1
+                    index
                 }
-            )
+            }
 
             courseEntities.add(
                 Course(
@@ -250,7 +186,7 @@ class CourseConversionRepository(
                 )
             )
 
-            jsonCourse.weeks.forEach { week ->
+            jsonCourse.weeks.distinct().forEach { week ->
                 courseWeekEntities.add(
                     CourseWeek(courseId = courseId, weekNumber = week)
                 )
@@ -261,10 +197,30 @@ class CourseConversionRepository(
         if (courseEntities.isNotEmpty()) courseDao.insertAll(courseEntities)
         if (courseWeekEntities.isNotEmpty()) courseWeekDao.insertAll(courseWeekEntities)
 
-        // 处理时间段数据与基础作息时长配置交互
-        val existingTimeTable = timeScheduleRepository.getTimeTableById(tableId).first()
-        val configJson = courseTableJsonModel.config
+        saveImportedMetadata(tableId, courseTableJsonModel.config, courseTableJsonModel.timeSlots?.takeIf { it.isNotEmpty() })
 
+        // 导入时将当前课表的绑定作息重置为基础的（专属作息）
+        timeScheduleRepository.bindCourseTableToTimeSchedule(
+            courseTableId = tableId,
+            targetType = CourseTimeBinding.TargetType.SINGLE,
+            targetId = tableId
+        )
+    }
+
+    internal suspend fun importCourseTableMetadata(tableId: String, model: CourseTableImportModel) =
+        database.withWriteTransaction {
+            require(model.courses.isEmpty())
+            validateCourseImport(model)
+            captureRecoveryPoint(tableId, "导入前")
+            saveImportedMetadata(tableId, model.config, model.timeSlots)
+        }
+
+    private suspend fun saveImportedMetadata(
+        tableId: String,
+        configJson: CourseConfigJsonModel?,
+        timeSlots: List<TimeSlotJsonModel>?
+    ) {
+        val existingTimeTable = timeScheduleRepository.getTimeTableById(tableId).first()
         val newClassDuration = configJson?.defaultClassDuration ?: existingTimeTable?.defaultClassDuration ?: 45
         val newBreakDuration = configJson?.defaultBreakDuration ?: existingTimeTable?.defaultBreakDuration ?: 10
 
@@ -276,42 +232,20 @@ class CourseConversionRepository(
             defaultBreakDuration = newBreakDuration
         )
 
-        val jsonTimeSlots = courseTableJsonModel.timeSlots
-        if (!jsonTimeSlots.isNullOrEmpty()) {
-            val timeSlotEntities = jsonTimeSlots.map { jsonTimeSlot ->
-                TimeSlot(
-                    number = jsonTimeSlot.number,
-                    startTime = jsonTimeSlot.startTime,
-                    endTime = jsonTimeSlot.endTime,
-                    timeTableId = tableId,
-                    alias = jsonTimeSlot.alias?.take(5)
-                )
-            }
-            timeScheduleRepository.saveExclusiveTimeTable(timeTableToSave, timeSlotEntities)
-        } else {
-            val currentSlots = timeSlotDao.getTimeSlotsOnceByTimeTableId(tableId)
-            timeScheduleRepository.saveExclusiveTimeTable(timeTableToSave, currentSlots)
-        }
-
-        // 处理配置数据
-        if (configJson != null) {
-            val currentConfig = appSettingsRepository.getCourseConfigOnce(tableId)
-            val updatedConfig = CourseTableConfig(
-                courseTableId = tableId,
-                showWeekends = configJson.showWeekends ?: currentConfig?.showWeekends ?: false,
-                semesterStartDate = configJson.semesterStartDate,
-                semesterTotalWeeks = configJson.semesterTotalWeeks,
-                firstDayOfWeek = configJson.firstDayOfWeek
+        val timeSlotEntities = timeSlots?.map { slot ->
+            TimeSlot(
+                number = slot.number,
+                startTime = slot.startTime,
+                endTime = slot.endTime,
+                timeTableId = tableId,
+                alias = slot.alias?.take(5)
             )
-            appSettingsRepository.insertOrUpdateCourseConfig(updatedConfig)
-        }
+        } ?: timeSlotDao.getTimeSlotsOnceByTimeTableId(tableId)
+        timeScheduleRepository.saveExclusiveTimeTable(timeTableToSave, timeSlotEntities)
 
-        // 导入时将当前课表的绑定作息重置为基础的（专属作息）
-        timeScheduleRepository.bindCourseTableToTimeSchedule(
-            courseTableId = tableId,
-            targetType = CourseTimeBinding.TargetType.SINGLE,
-            targetId = tableId
-        )
+        if (configJson != null) {
+            importCourseConfig(tableId, configJson)
+        }
     }
 
     /**
@@ -322,7 +256,7 @@ class CourseConversionRepository(
         tableId: String,
         timeSlots: List<TimeSlotJsonModel>
     ) = database.withWriteTransaction {
-        validateTimeSlotsOrThrow(timeSlots)
+        validateCourseImport(CourseTableImportModel(emptyList(), timeSlots = timeSlots))
 
         val timeSlotEntities = timeSlots.map { jsonModel ->
             TimeSlot(
@@ -363,10 +297,8 @@ class CourseConversionRepository(
      * 将指定课表下的所有数据导出为一个完整的 JSON 模型。
      */
     suspend fun exportCourseTableToJson(tableId: String): CourseTableExportModel? {
+        if (courseTableDao.getCourseTableById(tableId) == null) return null
         val coursesWithWeeks = courseDao.getCoursesWithWeeksByTableId(tableId).first()
-        if (coursesWithWeeks.isEmpty() && appSettingsRepository.getCourseConfigOnce(tableId) == null) {
-            return null
-        }
 
         val exportCourses = coursesWithWeeks.map { courseWithWeeks ->
             val course = courseWithWeeks.course
@@ -427,6 +359,14 @@ class CourseConversionRepository(
         val table = courseTableDao.getCourseTableById(tableId) ?: return@withWriteTransaction
         val data = exportCourseTableToJson(tableId) ?: error("无法备份现有课表，操作已停止")
         recoveryStore.save(table, data, reason)
+    }
+
+    internal suspend fun captureRecoveryPoints(tables: List<CourseTable>, reason: String) = database.withWriteTransaction {
+        val snapshots = tables.map { table ->
+            val data = exportCourseTableToJson(table.id) ?: error("无法备份现有课表，操作已停止")
+            table to data
+        }
+        recoveryStore.saveAll(snapshots, reason)
     }
 
     suspend fun restoreRecoveryPoint(id: String) {

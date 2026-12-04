@@ -75,24 +75,28 @@ class AppSettingsRepository(
         return getAppSettings().first()
     }
 
-    /**
-     * 把某个日期从节假日集合里移除（用户在课表里手动取消）。
-     *
-     * @param isoDate 形如 "2026-10-01"
-     */
+    /** 把某个日期从节假日集合里移除。 */
     suspend fun removeSkippedDate(isoDate: String) {
-        val current = getAppSettingsOnce()
-        if (isoDate !in current.skippedDates) return
-        insertOrUpdateAppSettings(current.copy(skippedDates = current.skippedDates - isoDate))
+        dataStore.edit { prefs ->
+            val key = AppSettingsModel.KEY_SKIPPED_DATES
+            prefs[key] = prefs[key].orEmpty() - isoDate
+        }
     }
 
-    /**
-     * 手动把某个日期标为节假日。
-     */
+    /** 手动把某个日期标为节假日。 */
     suspend fun addSkippedDate(isoDate: String) {
-        val current = getAppSettingsOnce()
-        if (isoDate in current.skippedDates) return
-        insertOrUpdateAppSettings(current.copy(skippedDates = current.skippedDates + isoDate))
+        dataStore.edit { prefs ->
+            val key = AppSettingsModel.KEY_SKIPPED_DATES
+            prefs[key] = prefs[key].orEmpty() + isoDate
+        }
+    }
+
+    suspend fun updateHolidayDates(holidays: Set<String>, workdays: Set<String>, updatedAtMillis: Long) {
+        dataStore.edit { prefs ->
+            val key = AppSettingsModel.KEY_SKIPPED_DATES
+            prefs[key] = (prefs[key].orEmpty() + holidays) - workdays
+            prefs[AppSettingsModel.KEY_LAST_HOLIDAY_UPDATE] = updatedAtMillis
+        }
     }
 
     /**

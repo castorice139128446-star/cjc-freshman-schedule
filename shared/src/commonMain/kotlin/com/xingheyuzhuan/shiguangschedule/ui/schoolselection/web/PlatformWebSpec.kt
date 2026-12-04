@@ -19,6 +19,8 @@ expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
  */
 interface WebViewController {
     val currentUrl: String
+    val currentDocumentUrl: String
+    val hasSecureImportBridge: Boolean
     fun reload()
     fun goBack(): Boolean
     fun canGoBack(): Boolean
@@ -35,6 +37,8 @@ interface WebViewController {
      * @param callback 执行结果回调
      */
     fun evaluateJavascript(script: String, callback: ((String?) -> Unit)? = null)
+
+    fun evaluateJavascriptForOrigin(expectedOrigin: String, script: String, callback: ((String?) -> Unit)? = null)
 }
 
 /**

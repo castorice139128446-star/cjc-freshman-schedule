@@ -19,7 +19,8 @@ val bridgeJson = Json {
 data class JsBridgeMessage(
     @SerialName("action") val action: String,
     @SerialName("callbackId") val callbackId: String? = null,
-    @SerialName("payload") val payload: String? = null
+    @SerialName("payload") val payload: String? = null,
+    val importToken: String? = null
 )
 
 // =========================================================================
@@ -80,8 +81,40 @@ data class SaveTimeSlotsPayload(
  * @param resultRawJs 原生 JS 字符串或 JSON 对象字面量
  */
 fun buildJsCallbackScript(callbackId: String, isSuccess: Boolean, resultRawJs: String): String {
-    return "window._shiguangNativeCallback('$callbackId', $isSuccess, $resultRawJs);"
+    return "window._shiguangNativeCallback(${bridgeJson.encodeToString(callbackId)}, $isSuccess, $resultRawJs);"
 }
+
+internal fun buildImportScript(token: String, tableId: String, origin: SchoolWebOrigin, adapter: String): String = """
+    (function(page) {
+        if (page !== page.top || page.location.origin !== ${bridgeJson.encodeToString(origin.value)} ||
+                !page._shiguangNativeBridge || !page._shiguangCreateBridge) return false;
+        var bridge = page._shiguangCreateBridge(${bridgeJson.encodeToString(token)});
+        var bindings = {
+            currentTableId: ${bridgeJson.encodeToString(tableId)},
+            shiguangBridge: bridge.sync,
+            shiguangBridgePromise: bridge.promise,
+            AndroidBridge: bridge.sync,
+            AndroidBridgePromise: bridge.promise
+        };
+        // Keep the token attached to this invocation across awaits, even if another import starts.
+        var adapterWindow = new Proxy(bindings, {
+            get: function(target, key) {
+                if (Object.prototype.hasOwnProperty.call(target, key)) return target[key];
+                var value = page[key];
+                return typeof value === 'function' ? value.bind(page) : value;
+            },
+            set: function(target, key, value) {
+                if (Object.prototype.hasOwnProperty.call(target, key)) target[key] = value;
+                else page[key] = value;
+                return true;
+            }
+        });
+        (function(window, shiguangBridge, shiguangBridgePromise, AndroidBridge, AndroidBridgePromise) {
+            $adapter
+        }).call(page, adapterWindow, bridge.sync, bridge.promise, bridge.sync, bridge.promise);
+        return true;
+    })(window);
+""".trimIndent()
 
 // =========================================================================
 // JS 端抹平与挂载初始化脚本
@@ -92,7 +125,7 @@ val JS_BRIDGE_INIT = """
     if (window._shiguangBridgeInjected) return;
     window._shiguangBridgeInjected = true;
 
-    var callbacks = {};
+    var callbacks = Object.create(null);
     var callbackCounter = 0;
 
     /**
@@ -118,16 +151,6 @@ val JS_BRIDGE_INIT = """
     /**
      * 通用底层管道：将请求统一转为 JSON 发送给 Native
      */
-    function postMessageToNative(action, payload, callbackId) {
-        var msg = JSON.stringify({
-            action: action,
-            callbackId: callbackId || null,
-            payload: payload ? JSON.stringify(payload) : null
-        });
-
-        postRawMessage(msg);
-    }
-
     /**
      * Native 异步逻辑完成后的响应全局入口
      */
@@ -142,6 +165,16 @@ val JS_BRIDGE_INIT = """
             delete callbacks[callbackId];
         }
     };
+
+    function createBridge(importToken) {
+        function postMessageToNative(action, payload, callbackId) {
+            postRawMessage(JSON.stringify({
+                action: action,
+                callbackId: callbackId || null,
+                payload: payload ? JSON.stringify(payload) : null,
+                importToken: importToken
+            }));
+        }
 
     // 1. 异步 Promise 调用的 JS 接口
     var shiguangBridgePromise = {
@@ -213,12 +246,16 @@ val JS_BRIDGE_INIT = """
         }
     };
 
-    // 3. 挂载全局对象
-    window.shiguangBridgePromise = shiguangBridgePromise;
-    window.shiguangBridge = shiguangBridge;
+        return { sync: shiguangBridge, promise: shiguangBridgePromise };
+    }
+
+    window._shiguangCreateBridge = createBridge;
+    var bridge = createBridge(null);
+    window.shiguangBridgePromise = bridge.promise;
+    window.shiguangBridge = bridge.sync;
 
     // 旧版兼容接口
-    window.AndroidBridgePromise = shiguangBridgePromise;
-    window.AndroidBridge = shiguangBridge;
+    window.AndroidBridgePromise = bridge.promise;
+    window.AndroidBridge = bridge.sync;
 })();
 """.trimIndent()

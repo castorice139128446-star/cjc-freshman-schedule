@@ -71,14 +71,17 @@ fun CourseBlock(
     val s10 = (9 * style.fontScale).sp
 
     // 课块上的时间文字：每节课都显示自己的真实起止时间。
-    // 优先用课程自带的自定义时间；老数据没有自定义时间时，
-    // 退化为「该课起始节次对应作息槽的起止时间」（用 ?: 兜底，startSection 可能为 null）。
+    // 普通课程从首节取开始时间、从末节取结束时间。
     val customStartTime = course.customStartTime
     val customEndTime = course.customEndTime
-    val customTimeString = if (customStartTime != null && customEndTime != null) "$customStartTime - $customEndTime" else null
-
-    val timeTextToShow = customTimeString
-        ?: timeSlots.find { it.number == course.startSection }?.let { "${it.startTime} - ${it.endTime}" }
+    val timeTextToShow = if (course.isCustomTime && customStartTime != null && customEndTime != null) {
+        "$customStartTime - $customEndTime"
+    } else {
+        timeSlots.find { it.number == course.startSection }?.let { startSlot ->
+            val endSlot = timeSlots.find { it.number == course.endSection } ?: startSlot
+            "${startSlot.startTime} - ${endSlot.endTime}"
+        }
+    }
 
     // 边框样式配置
     val borderColor = if (isFloating) Color(0xFF2196F3) else MaterialTheme.colorScheme.outline

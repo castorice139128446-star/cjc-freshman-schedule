@@ -533,6 +533,7 @@
 
     <string name="backup_err_empty">備份檔案為空，無法復原</string>
     <string name="backup_err_corrupted">檔案解析失敗，數據可能已損壞</string>
+    <string name="backup_err_style_after_course">課表已復原，但樣式復原失敗（%1$s）</string>
     <string name="backup_err_version_too_new">該備份數據版本過新，請升級 App 後再試</string>
     <string name="item_backup_restore">備份與復原</string>
     <string name="desc_backup_restore">支援雲端硬碟與本地檔案多管道備份，保障課表數據安全</string>

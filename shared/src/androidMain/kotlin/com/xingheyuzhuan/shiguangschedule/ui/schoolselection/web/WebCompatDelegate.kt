@@ -94,6 +94,10 @@ class WebCompatDelegate(private val webView: WebView) {
                 }
             }
 
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                original.onPageCommitVisible(view, url)
+            }
+
             override fun onReceivedSslError(v: WebView?, h: SslErrorHandler?, e: SslError?) {
                 original.onReceivedSslError(v, h, e)
             }

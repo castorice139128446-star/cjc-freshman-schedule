@@ -48,6 +48,7 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.CourseConversionReposi
 import com.xingheyuzhuan.shiguangschedule.data.repository.ImportSemesterSetup
 import com.xingheyuzhuan.shiguangschedule.ui.components.CourseTablePickerDialog
 import com.xingheyuzhuan.shiguangschedule.ui.components.ToastManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -137,8 +138,10 @@ fun WebViewScreen(
     var isEditingUrl by remember { mutableStateOf(startedEmpty) }
     var isDevToolsEnabled by remember { mutableStateOf(false) }
     var showCourseTablePicker by remember { mutableStateOf(false) }
+    var manualImportRequested by remember { mutableStateOf(false) }
 
     val webViewController = rememberWebViewController()
+    val schoolPolicy = remember(initialUrl) { SchoolWebPolicy.fromInitialUrl(initialUrl) }
 
     val coroutineScope = rememberCoroutineScope()
     val courseConversionRepository: CourseConversionRepository = koinInject()
@@ -146,32 +149,56 @@ fun WebViewScreen(
     val uiEventChannel = remember { Channel<WebUiEvent>(Channel.UNLIMITED) }
     val uiEventsFlow = remember(uiEventChannel) { uiEventChannel.receiveAsFlow() }
 
-    val bridgeHandler = remember(coroutineScope, courseConversionRepository, webViewController) {
+    val bridgeHandler = remember(coroutineScope, courseConversionRepository, webViewController, schoolPolicy) {
         WebBridgeHandler(
             coroutineScope = coroutineScope,
             uiEventChannel = uiEventChannel,
-            courseConversionRepository = courseConversionRepository,
-            importSemesterSetup = importSemesterSetup,
+            policy = schoolPolicy,
+            importCourseTable = { tableId, model -> courseConversionRepository.importCourseTableFromJson(tableId, model) },
+            importMetadata = courseConversionRepository::importCourseTableMetadata,
+            requestSemesterSetup = importSemesterSetup::request,
             onTaskCompleted = { onNavigate(Destination.CourseSchedule) },
-            evaluateJs = { script, callback ->
-                webViewController.evaluateJavascript(script, callback)
+            evaluateJs = { origin, script, callback ->
+                webViewController.evaluateJavascriptForOrigin(origin.value, script, callback)
             }
         )
+    }
+
+    fun executeImport(tableId: String, jsCode: String) {
+        val url = webViewController.currentDocumentUrl
+        val origin = schoolPolicy?.allowedOrigin(url)
+        if (origin == null) {
+            ToastManager.show("请在教务页面加载完成后执行导入。")
+            return
+        }
+        if (!webViewController.hasSecureImportBridge) {
+            ToastManager.show("当前系统 WebView 不支持安全导入，请更新系统 WebView。")
+            return
+        }
+        val token = bridgeHandler.beginImport(tableId, url) ?: return
+        try {
+            webViewController.evaluateJavascriptForOrigin(origin.value, buildImportScript(token, tableId, origin, jsCode)) { result ->
+                if (result != "true") bridgeHandler.invalidateImport(token)
+            }
+        } catch (e: Exception) {
+            bridgeHandler.invalidateImport(token)
+            throw e
+        }
+        ToastManager.show(toastExecutingImport)
     }
 
     // 教务登录表单自动填充：
     // 教务系统的登录页经常是 AJAX 之后才渲染出密码框，没有可靠的单次「加载完成」时机，
     // 所以用轮询注入 —— 注入脚本自身带防重复标记（__laodaAutoFillDone），
     // 同一页面只会真正填充一次，重复调用是安全的。
-    LaunchedEffect(Unit) {
-        val script = viewModel.buildAutoFillScript() ?: return@LaunchedEffect
+    LaunchedEffect(schoolPolicy) {
+        val policy = schoolPolicy ?: return@LaunchedEffect
         repeat(20) {
             delay(1500)
-            try {
-                webViewController.evaluateJavascript(script, null)
-            } catch (_: Exception) {
-                // 页面切换瞬间可能抛异常，忽略即可
-            }
+            val pageUrl = webViewController.currentDocumentUrl
+            val origin = policy.allowedOrigin(pageUrl) ?: return@repeat
+            val script = viewModel.buildAutoFillScript(policy, pageUrl) ?: return@LaunchedEffect
+            webViewController.evaluateJavascriptForOrigin(origin.value, script)
         }
     }
 
@@ -181,30 +208,29 @@ fun WebViewScreen(
     //
     // 中间的「培养管理 → 我的课表 → 学期理论课表」交由用户点击：
     // 强智各校菜单层级/框架/文字差异太大，自动连点既不可靠又有误点风险。
-    LaunchedEffect(autoImport, assetJsPath) {
-        if (!autoImport || assetJsPath == null) return@LaunchedEffect
+    LaunchedEffect(autoImport, assetJsPath, schoolPolicy, manualImportRequested) {
+        if (!autoImport || manualImportRequested || assetJsPath == null || schoolPolicy == null) return@LaunchedEffect
 
         val jsFilePath = viewModel.filesDir / "repo" / "schools" / "resources" / assetJsPath
         if (!viewModel.fileSystem.exists(jsFilePath)) return@LaunchedEffect
 
-        // 清掉上次残留的「已回首页」标记
-        try {
-            webViewController.executeScript(AutoPilotScript.buildReset())
-        } catch (_: Exception) {
-        }
-
         var sawLoginPage = false
-        var importDone = false
-        var lastPilotInject = 0L
         var guideShown = false
+        val resetOrigins = mutableSetOf<SchoolWebOrigin>()
 
         // 轮询间隔 600ms：比原来 2s 更跟得上页面加载，页面一出来就能注入脚本。
         for (attempt in 0 until 500) {
             delay(600)
+            val pageUrl = webViewController.currentDocumentUrl
+            val origin = schoolPolicy.allowedOrigin(pageUrl) ?: continue
+            if (resetOrigins.add(origin)) {
+                webViewController.evaluateJavascriptForOrigin(origin.value, AutoPilotScript.buildReset())
+            }
             val probe = try {
                 withTimeoutOrNull(2500) {
                     suspendCancellableCoroutine<String?> { cont ->
-                        webViewController.evaluateJavascript(
+                        webViewController.evaluateJavascriptForOrigin(
+                            origin.value,
                             "(function(){try{" +
                                 "var hasTable=!!document.querySelector('#kbtable,#kbdiv,.kbtable,.kbcontent');" +
                                 "var pw=document.querySelector('input[type=password]');" +
@@ -213,9 +239,11 @@ fun WebViewScreen(
                         ) { result -> cont.resume(result) }
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 null
             }
+            if (pageUrl != webViewController.currentDocumentUrl) continue
 
             val hasTable = probe?.contains("T") == true
             val onLogin = probe?.contains("P") == true
@@ -223,47 +251,34 @@ fun WebViewScreen(
 
             // 用户自己走到了课表页 → 自动执行导入（只做一次），不再弹提示
             if (hasTable) {
-                if (!importDone) {
-                    importDone = true
-                    val tableId = viewModel.getCurrentCourseTableId()
-                    if (!tableId.isNullOrBlank()) {
-                        try {
-                            val jsCode = viewModel.fileSystem.read(jsFilePath) { readUtf8() }
-                            bridgeHandler.setImportTableId(tableId)
-                            webViewController.executeScript(
-                                "window.currentTableId = '$tableId';\n$jsCode"
-                            )
-                            // 只提示一次：确认这一轮真的发了导入
-                            ToastManager.show(toastExecutingImport)
-                        } catch (_: Exception) {
-                            // 自动导入失败时不打断用户，可手动点导入
-                        }
+                val tableId = viewModel.getCurrentCourseTableId()
+                if (pageUrl != webViewController.currentDocumentUrl) continue
+                if (tableId != null) {
+                    try {
+                        executeImport(tableId, viewModel.fileSystem.read(jsFilePath) { readUtf8() })
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        ToastManager.show(toastLoadImportFailedFmt.replace("%s", e.message ?: ""))
                     }
                 }
                 break
             }
 
             // 登录成功后：注入「回首页」脚本（脚本自身保证只点一次、自己判断时机）
-            val now = System.currentTimeMillis()
-            if (sawLoginPage && !onLogin && now - lastPilotInject > 700) {
-                lastPilotInject = now
-                try {
-                    webViewController.executeScript(AutoPilotScript.build())
-                } catch (_: Exception) {
-                }
-            }
-
-            // 脚本点了首页之后，弹一次操作引导（只弹一次，避免刷屏）
             if (sawLoginPage && !onLogin && !guideShown) {
+                webViewController.evaluateJavascriptForOrigin(origin.value, AutoPilotScript.build())
+                // 脚本点击首页后，只提示一次。
                 val clicked = try {
                     withTimeoutOrNull(2000) {
                         suspendCancellableCoroutine<String?> { cont ->
-                            webViewController.evaluateJavascript(
+                            webViewController.evaluateJavascriptForOrigin(
+                                origin.value,
                                 AutoPilotScript.buildQueryClicked()
                             ) { result -> cont.resume(result) }
                         }
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
                     null
                 }
                 if (clicked != null && clicked.contains("1")) {
@@ -284,6 +299,7 @@ fun WebViewScreen(
             if (webViewController.canGoBack()) {
                 webViewController.goBack()
             } else {
+                bridgeHandler.invalidateImport()
                 onBack()
             }
         }
@@ -300,6 +316,7 @@ fun WebViewScreen(
                 trimmed
             }
             keyboardController?.hide()
+            bridgeHandler.invalidateImport()
             currentUrl = formattedUrl
             isEditingUrl = false
             pageTitle = titleLoading
@@ -456,6 +473,8 @@ fun WebViewScreen(
                         Button(
                             onClick = {
                                 if (assetJsPath != null) {
+                                    manualImportRequested = true
+                                    bridgeHandler.invalidateImport()
                                     showCourseTablePicker = true
                                 } else {
                                     ToastManager.show(toastNoManualImport)
@@ -499,7 +518,10 @@ fun WebViewScreen(
             if (showCourseTablePicker && assetJsPath != null) {
                 CourseTablePickerDialog(
                     title = stringResource(Res.string.dialog_title_select_table_for_import),
-                    onDismissRequest = { showCourseTablePicker = false },
+                    onDismissRequest = {
+                        bridgeHandler.invalidateImport()
+                        showCourseTablePicker = false
+                    },
                     onTableSelected = { selectedTable ->
                         showCourseTablePicker = false
                         val tableId = selectedTable.id
@@ -509,13 +531,7 @@ fun WebViewScreen(
                             val jsFilePath = viewModel.filesDir / "repo" / "schools" / "resources" / assetJsPath
 
                             if (fileSystem.exists(jsFilePath)) {
-                                val jsCode = fileSystem.read(jsFilePath) { readUtf8() }
-                                bridgeHandler.setImportTableId(tableId)
-
-                                val fullJsScript = "window.currentTableId = '$tableId';\n$jsCode"
-                                webViewController.executeScript(fullJsScript)
-
-                                ToastManager.show(toastExecutingImport)
+                                executeImport(tableId, fileSystem.read(jsFilePath) { readUtf8() })
                             } else {
                                 ToastManager.show(toastImportNotFoundFmt.replace("%s", jsFilePath.toString()))
                             }

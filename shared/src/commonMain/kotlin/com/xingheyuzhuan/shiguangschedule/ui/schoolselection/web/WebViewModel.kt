@@ -36,12 +36,14 @@ class WebViewModel(
      *
      * 未启用自动填充、或没保存过凭据时返回 null（调用方据此跳过注入）。
      */
-    suspend fun buildAutoFillScript(): String? {
+    internal suspend fun buildAutoFillScript(policy: SchoolWebPolicy, pageUrl: String): String? {
         val credential = credentialRepository.getCredential() ?: return null
         val autoSubmit = credentialRepository.isAutoSubmitFlow.first()
         return AutoFillScript.build(
             username = credential.username,
             password = credential.password,
+            policy = policy,
+            pageUrl = pageUrl,
             autoSubmit = autoSubmit
         )
     }

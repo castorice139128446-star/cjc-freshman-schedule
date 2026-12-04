@@ -14,15 +14,27 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepositor
 import com.xingheyuzhuan.shiguangschedule.data.repository.TimeScheduleRepository
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.ScheduleGridStyleComposed.Companion.toComposedStyle
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleModeProto
+import com.xingheyuzhuan.shiguangschedule.tool.NextClassCalculator
+import com.xingheyuzhuan.shiguangschedule.tool.NextClassCandidate
+import com.xingheyuzhuan.shiguangschedule.tool.NextClassState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
@@ -37,8 +49,6 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import org.koin.core.annotation.KoinViewModel
 import kotlin.time.Clock
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
 // 节次模式：单个大节「时间窗口」的最小时长（分钟）。
 // 某个大节只有一门课（或起止异常）时用它兜底，避免除零
@@ -72,11 +82,6 @@ data class WeeklyScheduleUiState(
     val timeSlots: List<TimeSlot> = emptyList(),
     val courseCache: Map<String, List<MergedCourseBlock>> = emptyMap(),
     val currentMergedCourses: List<MergedCourseBlock> = emptyList(),
-    /**
-     * **今天的**课程（始终按今天算，与当前翻到第几周无关）。
-     * 顶部倒计时用它，避免用户划到别的周时倒计时跟着变。
-     */
-    val todayMergedCourses: List<MergedCourseBlock> = emptyList(),
     val isSemesterSet: Boolean = false,
     val semesterStartDate: LocalDate? = null,
     val firstDayOfWeek: Int = DayOfWeek.MONDAY.isoDayNumber,
@@ -85,8 +90,6 @@ data class WeeklyScheduleUiState(
     val pagerMondayDate: LocalDate = getTodayLocalDate().startOfWeek(DayOfWeek.MONDAY),
     val currentSectionIndex: Int = -1,
     val daysUntilStart: Long = 0,
-    /** 今天是否为节假日（节假日不提示倒计时） */
-    val todayIsHoliday: Boolean = false,
     /** 设置里记录的节假日日期集合（yyyy-MM-dd），供课表按日期渲染淡化效果 */
     val skippedDates: Set<String> = emptySet(),
     val floatingCourse: CourseWithWeeks? = null,
@@ -174,7 +177,7 @@ private fun LocalTime.formatToHHmm(): String {
     return "$hourStr:$minuteStr"
 }
 
-@OptIn(ExperimentalUuidApi::class, ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 @KoinViewModel
 class WeeklyScheduleViewModel(
     private val appSettingsRepository: AppSettingsRepository,
@@ -203,14 +206,37 @@ class WeeklyScheduleViewModel(
         }
     }
 
+    private val clock = flow {
+        while (true) {
+            emit(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()))
+            delay(10_000)
+        }
+    }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(), replay = 1)
+
+    internal val nextClass = clock.map { it.date }.distinctUntilChanged().flatMapLatest { today ->
+        appSettingsFlow.flatMapLatest { settings ->
+            val configFlow = if (settings.currentCourseTableId.isEmpty()) flowOf(null)
+                else appSettingsRepository.getCourseTableConfigFlow(settings.currentCourseTableId)
+            configFlow.flatMapLatest { config ->
+                combine(
+                    clock.filter { it.date == today },
+                    observeNextClassDays(today, config, settings.skippedDates, appSettingsRepository,
+                        courseTableRepository, timeScheduleRepository)
+                ) { now, (todaySchedule, tomorrowSchedule) ->
+                    val nowMinutes = now.hour * 60 + now.minute
+                    NextClassBarState(nextClassState(todaySchedule, tomorrowSchedule, nowMinutes), nowMinutes)
+                }
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), NextClassBarState())
+
     private val timeSlotsFlow = combine(
         appSettingsFlow,
         _pagerMondayDate
     ) { settings, pagerDate ->
         val tableId = settings.currentCourseTableId
         val today = getTodayLocalDate()
-        val currentWeekMonday = today.startOfWeek(DayOfWeek.MONDAY)
-        val isCurrentWeek = pagerDate == currentWeekMonday
+        val isCurrentWeek = today.daysUntil(pagerDate) in -6..0
         val targetDateForSidebar = if (isCurrentWeek) today else pagerDate
         tableId to targetDateForSidebar
     }.flatMapLatest { (tableId, targetDate) ->
@@ -232,46 +258,35 @@ class WeeklyScheduleViewModel(
 
         if (config != null && tableId.isNotEmpty()) {
             val today = getTodayLocalDate()
-            val currentWeekMonday = today.startOfWeek(DayOfWeek.MONDAY)
+            val keys = listOf(date.minus(1, DateTimeUnit.WEEK), date, date.plus(1, DateTimeUnit.WEEK))
 
-            // 三周窗口（供左右翻页）+ **单独的今天**。
-            // 今天必须单独加进来：翻页只加载相邻三周，滑远之后缓存里就没今天了，
-            // 而顶部倒计时永远要按今天算。
-            val keys = (
-                listOf(
-                    date.minus(1, DateTimeUnit.WEEK),
-                    date,
-                    date.plus(1, DateTimeUnit.WEEK)
-                ) + currentWeekMonday
-                ).distinct()
+            combine(keys.map { day ->
+                val pageWeekNum = appSettingsRepository.getWeekIndexAtDate(
+                    targetDate = day,
+                    startDateStr = config.semesterStartDate,
+                    firstDayOfWeekInt = config.firstDayOfWeek
+                )
 
-                combine(keys.map { day ->
-                    val pageWeekNum = appSettingsRepository.getWeekIndexAtDate(
-                        targetDate = day,
-                        startDateStr = config.semesterStartDate,
-                        firstDayOfWeekInt = config.firstDayOfWeek
-                    )
+                val isWithinSemester = pageWeekNum != null && pageWeekNum in 1..config.semesterTotalWeeks
 
-                    val isWithinSemester = pageWeekNum != null && pageWeekNum in 1..config.semesterTotalWeeks
-
-                    val coursesFlow = if (settings.showNonCurrentWeekCourses && isWithinSemester) {
-                        courseTableRepository.getCoursesWithWeeksByTableId(tableId).map { allCourses ->
-                            allCourses.filter { cw ->
-                                cw.weeks.any { it.weekNumber >= pageWeekNum }
-                            }
+                val coursesFlow = if (settings.showNonCurrentWeekCourses && isWithinSemester) {
+                    courseTableRepository.getCoursesWithWeeksByTableId(tableId).map { allCourses ->
+                        allCourses.filter { cw ->
+                            cw.weeks.any { it.weekNumber >= pageWeekNum }
                         }
-                    } else {
-                        courseTableRepository.getCoursesWithWeeksByDate(tableId, day, config)
                     }
+                } else {
+                    courseTableRepository.getCoursesWithWeeksByDate(tableId, day, config)
+                }
 
-                    val isCurrentWeekWindow = day == currentWeekMonday
-                    val targetDateForSlots = if (isCurrentWeekWindow) today else day
-                    val daySlotsFlow = timeScheduleRepository.observeEffectiveTimeSlots(tableId, targetDateForSlots)
+                val isCurrentWeekWindow = day == today.startOfWeek(DayOfWeek(config.firstDayOfWeek))
+                val targetDateForSlots = if (isCurrentWeekWindow) today else day
+                val daySlotsFlow = timeScheduleRepository.observeEffectiveTimeSlots(tableId, targetDateForSlots)
 
-                    combine(coursesFlow, daySlotsFlow) { courses, daySlots ->
-                        day.toString() to mergeCourses(courses, daySlots, pageWeekNum ?: -1, mode)
-                    }
-                }) { results -> results.toMap() }
+                combine(coursesFlow, daySlotsFlow) { courses, daySlots ->
+                    day.toString() to mergeCourses(courses, daySlots, pageWeekNum ?: -1, mode)
+                }
+            }) { results -> results.toMap() }
         } else {
             flowOf(emptyMap())
         }
@@ -313,9 +328,6 @@ class WeeklyScheduleViewModel(
                     today.daysUntil(startDate).toLong()
                 } else 0L
 
-                val currentWeekCourses = cache[configPkg.mondayDate.toString()] ?: emptyList()
-                fixInvalidCourseColors(currentWeekCourses.flatMap { it.courses }, configPkg.style)
-
                 val previousState = _uiState.value
 
                 // 节假日判断：设置里维护的节假日日期集合。
@@ -335,33 +347,9 @@ class WeeklyScheduleViewModel(
                 fun isHolidayDay(dayOfWeek: Int): Boolean =
                     skipped.contains(dateInWeek(configPkg.mondayDate, dayOfWeek).toString())
 
-                // 今天是否是节假日：**必须用今天自己所在的那一周来算**。
-                // 之前复用 isHolidayDay()，基准是"正在查看的那一周"，
-                // 于是翻到别的周时"今天"会被映射到那一周的同一列，
-                // 日期完全错位（翻到第6周时 10-01 被算成 10-08），
-                // 导致倒计时在翻页后从"今天放假"变成"下节：xxx"。
-                val todayWeekStart = today.startOfWeek(DayOfWeek(firstDayOfWeekInt))
-                val todayIsHoliday =
-                    skipped.contains(dateInWeek(todayWeekStart, today.dayOfWeek.isoDayNumber).toString())
-
                 val currentWeekRaw = cache[configPkg.mondayDate.toString()] ?: emptyList()
                 val currentWeekMerged = currentWeekRaw.map { block ->
                     if (isHolidayDay(block.day)) block.copy(isHoliday = true) else block
-                }
-
-                // 今天的课：单独取一次。
-                // 翻页只加载相邻三周，滑远之后缓存里就没有今天了，
-                // 所以倒计时要用的「今天的课」不能跟着 currentMergedCourses 走。
-                val todayWeekKey = todayWeekStart.toString()
-                val todayRaw = if (todayWeekKey == configPkg.mondayDate.toString()) {
-                    currentWeekRaw
-                } else {
-                    cache[todayWeekKey] ?: emptyList()
-                }
-                // 用「今天的周」判定节假日，与 todayIsHoliday 保持同一基准
-                val todayMerged = todayRaw.map { block ->
-                    val blockDate = dateInWeek(todayWeekStart, block.day).toString()
-                    if (skipped.contains(blockDate)) block.copy(isHoliday = true) else block
                 }
 
                 WeeklyScheduleUiState(
@@ -370,7 +358,6 @@ class WeeklyScheduleViewModel(
                     totalWeeks = totalWeeks,
                     courseCache = cache,
                     currentMergedCourses = currentWeekMerged,
-                    todayMergedCourses = todayMerged,
                     timeSlots = timeSlots,
                     isSemesterSet = startDate != null,
                     semesterStartDate = startDate,
@@ -380,7 +367,6 @@ class WeeklyScheduleViewModel(
                     pagerMondayDate = configPkg.mondayDate,
                     currentSectionIndex = currentSectionIndex,
                     daysUntilStart = daysUntil,
-                    todayIsHoliday = todayIsHoliday,
                     skippedDates = skipped,
                     floatingCourse = previousState.floatingCourse,
                     floatingSourceWeek = previousState.floatingSourceWeek
@@ -440,17 +426,6 @@ class WeeklyScheduleViewModel(
             val currentSettings = appSettingsRepository.getAppSettingsOnce()
             val newSettings = currentSettings.copy(currentCourseTableId = tableId)
             appSettingsRepository.insertOrUpdateAppSettings(newSettings)
-        }
-    }
-
-    private fun fixInvalidCourseColors(courses: List<CourseWithWeeks>, style: ScheduleGridStyle) {
-        viewModelScope.launch {
-            val validRange = style.courseColorMaps.indices
-            courses.forEach { cw ->
-                if (cw.course.colorInt !in validRange) {
-                    courseTableRepository.updateCourseColor(cw.course.id, style.generateRandomColorIndex())
-                }
-            }
         }
     }
 
@@ -526,6 +501,7 @@ class WeeklyScheduleViewModel(
      * 进入跨周移动暂存状态
      */
     fun enterFloatingMode(course: CourseWithWeeks, sourceWeek: Int) {
+        if (sourceWeek !in 1.._uiState.value.totalWeeks || course.weeks.none { it.weekNumber == sourceWeek }) return
         _uiState.update {
             it.copy(
                 floatingCourse = course,
@@ -561,6 +537,7 @@ class WeeklyScheduleViewModel(
                 val state = _uiState.value
                 val courseWrapper = state.floatingCourse ?: return@launch
                 val sourceWeek = state.floatingSourceWeek ?: return@launch
+                if (targetWeek !in 1..state.totalWeeks) return@launch
                 val mode = state.style.toComposedStyle().scheduleMode
                 val slots = state.timeSlots
 
@@ -569,6 +546,7 @@ class WeeklyScheduleViewModel(
                 if (tableId.isBlank()) return@launch
 
                 val originalCourse = courseWrapper.course
+                if (originalCourse.courseTableId != tableId) return@launch
 
                 val updatedCourseForTime = if (mode == ScheduleModeProto.TIME_24H_MODE) {
                     val baseStartTime = gridScaleToTime(startSection, slots, mode)
@@ -621,21 +599,9 @@ class WeeklyScheduleViewModel(
                 }
 
                 courseConversionRepository.captureRecoveryPoint(tableId, "拖拽前")
-                val isSingleWeek = courseWrapper.weeks.size <= 1
-
-                if (isSingleWeek) {
-                    val weekNumbers = listOf(targetWeek)
-                    courseTableRepository.upsertCourse(updatedCourseForTime, weekNumbers)
-                } else {
-                    val remainingWeeks = courseWrapper.weeks
-                        .map { it.weekNumber }
-                        .filter { it != sourceWeek }
-                    courseTableRepository.upsertCourse(originalCourse, remainingWeeks)
-
-                    val clonedNewId = Uuid.random().toString()
-                    val finalClonedCourse = updatedCourseForTime.copy(id = clonedNewId)
-                    courseTableRepository.upsertCourse(finalClonedCourse, listOf(targetWeek))
-                }
+                courseTableRepository.moveCourseOccurrence(tableId, sourceWeek, targetWeek, updatedCourseForTime)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 e.printStackTrace()
             } finally {
@@ -665,7 +631,7 @@ class WeeklyScheduleViewModel(
                 val state = _uiState.value
                 val mode = state.style.toComposedStyle().scheduleMode
                 val slots = state.timeSlots
-                val currentWeek = state.weekIndexInPager ?: state.currentWeekNumber ?: return@launch
+                val currentWeek = state.weekIndexInPager?.takeIf { it in 1..state.totalWeeks } ?: return@launch
 
                 val currentSettings = appSettingsRepository.getAppSettingsOnce()
                 val tableId = currentSettings.currentCourseTableId
@@ -673,6 +639,7 @@ class WeeklyScheduleViewModel(
 
                 val allCoursesWithWeeks = courseTableRepository.getCoursesWithWeeksByTableId(tableId).firstOrNull() ?: return@launch
                 val targetWrapper = allCoursesWithWeeks.find { it.course.id == courseId } ?: return@launch
+                if (targetWrapper.weeks.none { it.weekNumber == currentWeek }) return@launch
                 val originalCourse = targetWrapper.course
 
                 val updatedCourseForTime = if (mode == ScheduleModeProto.TIME_24H_MODE) {
@@ -705,21 +672,9 @@ class WeeklyScheduleViewModel(
                 }
 
                 courseConversionRepository.captureRecoveryPoint(tableId, "拖拽前")
-                val isSingleWeek = targetWrapper.weeks.size <= 1
-
-                if (isSingleWeek) {
-                    val weekNumbers = targetWrapper.weeks.map { it.weekNumber }
-                    courseTableRepository.upsertCourse(updatedCourseForTime, weekNumbers)
-                } else {
-                    val remainingWeeks = targetWrapper.weeks
-                        .map { it.weekNumber }
-                        .filter { it != currentWeek }
-                    courseTableRepository.upsertCourse(originalCourse, remainingWeeks)
-
-                    val clonedNewId = Uuid.random().toString()
-                    val finalClonedCourse = updatedCourseForTime.copy(id = clonedNewId)
-                    courseTableRepository.upsertCourse(finalClonedCourse, listOf(currentWeek))
-                }
+                courseTableRepository.moveCourseOccurrence(tableId, currentWeek, currentWeek, updatedCourseForTime)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 e.printStackTrace()
             } finally {
@@ -965,3 +920,70 @@ private data class ScheduleConfigPackage(
     val style: ScheduleGridStyle,
     val mondayDate: LocalDate
 )
+
+internal data class NextClassBarState(
+    val state: NextClassState = NextClassState.Unavailable,
+    val nowMinutes: Int = NextClassCalculator.nowMinutes()
+)
+
+internal data class NextClassDay(
+    val isHoliday: Boolean,
+    val isInSemester: Boolean,
+    val courses: List<NextClassCandidate> = emptyList()
+)
+
+internal fun observeNextClassDays(
+    today: LocalDate,
+    config: CourseTableConfig?,
+    skippedDates: Set<String>,
+    appSettingsRepository: AppSettingsRepository,
+    courseTableRepository: CourseTableRepository,
+    timeScheduleRepository: TimeScheduleRepository
+): Flow<Pair<NextClassDay, NextClassDay>> {
+    fun observeDay(date: LocalDate): Flow<NextClassDay> {
+        val isHoliday = date.toString() in skippedDates
+        val week = config?.let {
+            appSettingsRepository.getWeekIndexAtDate(date, it.semesterStartDate, it.firstDayOfWeek)
+                ?.takeIf { week -> week in 1..it.semesterTotalWeeks }
+        }
+        if (config == null || week == null || isHoliday) {
+            return flowOf(NextClassDay(isHoliday, isInSemester = week != null))
+        }
+        return combine(
+            courseTableRepository.getCoursesForDay(config.courseTableId, week, date.dayOfWeek.isoDayNumber),
+            timeScheduleRepository.observeEffectiveTimeSlots(config.courseTableId, date)
+        ) { courses, timeSlots ->
+            val slots = timeSlots.associateBy { it.number }
+            val candidates = courses.mapNotNull { wrapper ->
+                if (wrapper.weeks.none { it.weekNumber == week }) return@mapNotNull null
+                val course = wrapper.course
+                val startSection = course.startSection ?: 0
+                val endSection = course.endSection ?: startSection
+                val startSlot = slots[startSection]
+                val endSlot = slots[endSection] ?: startSlot
+                val start = if (course.isCustomTime) course.customStartTime else startSlot?.startTime
+                val end = if (course.isCustomTime) course.customEndTime else endSlot?.endTime
+                if (start == null || end == null) return@mapNotNull null
+                val startMinutes = NextClassCalculator.parseMinutes(start) ?: return@mapNotNull null
+                val endMinutes = NextClassCalculator.parseMinutes(end) ?: return@mapNotNull null
+                if (endMinutes <= startMinutes) return@mapNotNull null
+                NextClassCandidate(course.name, course.position, startSection, endSection, start, end)
+            }
+            NextClassDay(isHoliday = false, isInSemester = true, courses = candidates)
+        }
+    }
+
+    return combine(observeDay(today), observeDay(today.plus(1, DateTimeUnit.DAY))) { current, next ->
+        current to next
+    }
+}
+
+internal fun nextClassState(today: NextClassDay, tomorrow: NextClassDay, nowMinutes: Int): NextClassState = when {
+    today.isHoliday -> NextClassState.Holiday
+    !today.isInSemester && !tomorrow.isInSemester -> NextClassState.Unavailable
+    else -> NextClassCalculator.compute(
+        today.courses,
+        if (tomorrow.isHoliday) emptyList() else tomorrow.courses,
+        nowMinutes
+    )
+}

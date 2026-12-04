@@ -57,7 +57,8 @@ sealed interface UpdateBannerState {
     data class Available(
         val versionName: String,
         val changelog: String,
-        val downloadUrl: String
+        val downloadUrl: String,
+        val isDirectDownload: Boolean = true
     ) : UpdateBannerState
 
     /** 正在应用内下载 */

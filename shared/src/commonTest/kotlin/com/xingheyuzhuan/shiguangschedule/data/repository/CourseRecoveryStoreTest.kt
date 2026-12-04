@@ -45,6 +45,18 @@ class CourseRecoveryStoreTest {
             assertEquals(10, fs.list(root / "course_recovery").size)
         }
     }
+    @Test fun 全量恢复期间其他保存不能淘汰本轮快照() = runBlocking {
+        withStore { store, _ ->
+            val batch = (1..12).map { table.copy(id = it.toString()) to data }
+            store.protectDuringRestore {
+                val snapshots = store.saveAll(batch, "恢复备份前")
+                store.save(table, data, "导入前")
+                snapshots.forEach { assertEquals(it, store.load(it.id)) }
+            }
+            store.save(table, data, "编辑前")
+            assertEquals(10, store.points.value.size)
+        }
+    }
     @Test fun 损坏恢复点不可加载且不能用路径读取其他文件() = runBlocking {
         withStore { store, root ->
             val point = store.save(table, data, "导入前")

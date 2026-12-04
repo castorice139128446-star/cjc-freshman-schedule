@@ -10,6 +10,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 
 internal const val BACKUP_VALIDATION_ERROR = "备份不完整、已损坏或版本不兼容，原有数据未更改。"
+private val importTimePattern = Regex("^(0[0-9]|1[0-9]|2[0-3]):[0-5][0-9]$")
 
 /** 在删除现有数据之前完成所有输入校验。 */
 internal fun validateCourseImport(model: CourseTableImportModel) {
@@ -19,8 +20,8 @@ internal fun validateCourseImport(model: CourseTableImportModel) {
         require(course.name.isNotBlank()) { "课程名称不能为空" }
         require(course.day in 1..7 && course.weeks.all { it in 1..60 }) { "课程星期或周次无效" }
         if (course.isCustomTime) {
-            val start = LocalTime.parse(requireNotNull(course.customStartTime) { "缺少开始时间" })
-            val end = LocalTime.parse(requireNotNull(course.customEndTime) { "缺少结束时间" })
+            val start = parseImportTime(requireNotNull(course.customStartTime) { "缺少开始时间" })
+            val end = parseImportTime(requireNotNull(course.customEndTime) { "缺少结束时间" })
             require(start < end) { "开始时间必须早于结束时间" }
         } else {
             require(course.startSection != null && course.endSection != null &&
@@ -29,8 +30,8 @@ internal fun validateCourseImport(model: CourseTableImportModel) {
     }
     var lastEnd: LocalTime? = null
     model.timeSlots.orEmpty().sortedBy { it.number }.forEachIndexed { index, slot ->
-        val start = LocalTime.parse(slot.startTime)
-        val end = LocalTime.parse(slot.endTime)
+        val start = parseImportTime(slot.startTime)
+        val end = parseImportTime(slot.endTime)
         require(slot.number == index + 1 && start < end && (lastEnd == null || start >= lastEnd!!)) { "作息编号、时间或顺序无效" }
         lastEnd = end
     }
@@ -39,6 +40,11 @@ internal fun validateCourseImport(model: CourseTableImportModel) {
         require(config.defaultClassDuration in 1..1440 && config.defaultBreakDuration in 0..1440) { "课时长度无效" }
         config.semesterStartDate?.let { LocalDate.parse(it) }
     }
+}
+
+private fun parseImportTime(value: String): LocalTime {
+    require(importTimePattern.matches(value)) { "时间格式错误" }
+    return LocalTime.parse(value)
 }
 
 internal fun CourseTableExportModel.toImportModel() = CourseTableImportModel(

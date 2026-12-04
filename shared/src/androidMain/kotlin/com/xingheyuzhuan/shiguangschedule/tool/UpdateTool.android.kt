@@ -9,24 +9,44 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import java.io.File
 
-actual object PlatformUpdateStrategy : KoinComponent {
-    actual val isUpdateSupported: Boolean = true
+private val APK_ABIS = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86", "universal")
 
-    private val SUPPORTED_ABIS = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86", "universal")
+internal fun selectTargetUrl(response: ApiReleaseResponse, supportedAbis: List<String>): String? =
+    selectTargetAsset(response, supportedAbis)?.downloadUrl
+
+internal fun selectTargetAsset(response: ApiReleaseResponse, supportedAbis: List<String>): ApiAsset? {
+    val exactAssets = mutableMapOf<String, ApiAsset>()
+    val looseAssets = mutableMapOf<String, ApiAsset>()
+    for (asset in response.assets) {
+        val fileName = asset.name.lowercase()
+        if (!fileName.endsWith(".apk") || asset.downloadUrl.isBlank()) continue
+
+        val exactAbi = APK_ABIS.firstOrNull { fileName.contains("-$it-") || fileName.endsWith("-$it.apk") }
+        if (exactAbi != null) {
+            exactAssets[exactAbi] = asset
+        } else {
+            // x86_64 must be checked before its x86 prefix.
+            val looseAbi = APK_ABIS.firstOrNull { fileName.contains(it) }
+            if (looseAbi != null) looseAssets[looseAbi] = asset
+        }
+    }
+
+    val assetsByAbi = looseAssets + exactAssets
+    return supportedAbis.firstNotNullOfOrNull(assetsByAbi::get) ?: assetsByAbi["universal"]
+}
+
+internal actual object PlatformUpdateStrategy : KoinComponent, UpdateInstaller {
+    actual val isUpdateSupported: Boolean = true
 
     /** 下载下来的安装包放在 cacheDir/updates/ 下，与 file_paths.xml 的 update_apk 对应 */
     private const val UPDATE_DIR = "updates"
-
-    /** 记录本次下载好的安装包，供 installDownloadedApk() 使用 */
-    private var downloadedApk: File? = null
-
-    private var downloadedVersion: String? = null
-    private var downloadedIntegrity = UpdateArtifactIntegrity()
 
     private fun apkStore(): UpdateApkStore {
         val context: Context = get()
@@ -56,57 +76,15 @@ actual object PlatformUpdateStrategy : KoinComponent {
 
     /**
      * 给下载地址加上防缓存参数。
-     * 同一个 URL 在版本更新后内容变了，但 Android 的 HttpURLConnection
-     * 默认会走 HTTP 缓存，可能直接返回上一次下载的旧包。
+     * 同一个 URL 在版本更新后内容变了，网络缓存可能直接返回上一次下载的旧包。
      */
     private fun cacheBusted(url: String): String {
         val sep = if (url.contains("?")) "&" else "?"
         return "$url${sep}_t=${System.currentTimeMillis()}"
     }
 
-    private fun getDeviceAbi(): String {
-        val deviceAbis = Build.SUPPORTED_ABIS
-        val knownSplits = setOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
-        return deviceAbis.firstOrNull { it in knownSplits } ?: "universal"
-    }
-
-    actual fun parseTargetUrl(response: ApiReleaseResponse): String? {
-
-        val abiUrlMap = mutableMapOf<String, String>()
-
-        // 1. 精准匹配
-        for (asset in response.assets) {
-            val fileName = asset.name.lowercase()
-            if (!fileName.endsWith(".apk")) continue
-
-            for (abi in SUPPORTED_ABIS) {
-                if (fileName.contains("-$abi-") || fileName.endsWith("-$abi.apk")) {
-                    abiUrlMap[abi] = asset.downloadUrl
-                    break
-                }
-            }
-        }
-
-        // 2. 宽松匹配
-        if (abiUrlMap.isEmpty()) {
-            for (asset in response.assets) {
-                val fileName = asset.name.lowercase()
-                if (!fileName.endsWith(".apk")) continue
-
-                for (abi in SUPPORTED_ABIS) {
-                    if (fileName.contains(abi)) {
-                        abiUrlMap[abi] = asset.downloadUrl
-                        break
-                    }
-                }
-            }
-        }
-
-        val deviceAbi = getDeviceAbi()
-        return abiUrlMap[deviceAbi]
-            ?: abiUrlMap["universal"]
-            ?: abiUrlMap.values.firstOrNull()
-    }
+    actual fun selectTargetAsset(response: ApiReleaseResponse): ApiAsset? =
+        selectTargetAsset(response, Build.SUPPORTED_ABIS.orEmpty().asList())
 
     /** 用系统浏览器打开（备用方式，不下载时使用） */
     actual fun openUrl(url: String) {
@@ -125,40 +103,28 @@ actual object PlatformUpdateStrategy : KoinComponent {
      * 下载安装包到 cacheDir/updates/。
      * 内部在 IO 线程执行，进度通过 [onProgress] 回调（挂起函数，已切回主线程）。
      */
-    actual suspend fun downloadApk(
+    override suspend fun downloadApk(
         url: String,
         versionTag: String,
         integrity: UpdateArtifactIntegrity,
         onProgress: suspend (Int) -> Unit
-    ): Boolean {
-        downloadedApk = null
-        downloadedVersion = null
-        val file = withContext(Dispatchers.IO) {
-            try {
-                apkStore().download(cacheBusted(url), versionTag, integrity) { percent ->
-                    withContext(Dispatchers.Main) { onProgress(percent) }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                e.printStackTrace()
-                null
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            apkStore().download(cacheBusted(url), versionTag, integrity) { percent ->
+                withContext(Dispatchers.Main) { onProgress(percent) }
             }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
         }
-        if (file != null) {
-            downloadedApk = file
-            downloadedVersion = versionTag
-            downloadedIntegrity = integrity
-        }
-        return file != null
     }
 
     /** 拉起系统安装器安装刚下载好的 APK */
-    actual suspend fun installDownloadedApk(): Boolean {
-        // 只用内存中记录的本次下载文件，避免误装到别的版本
-        val version = downloadedVersion ?: return false
-        val file = withContext(Dispatchers.IO) { apkStore().findReady(version, downloadedIntegrity) }
-            ?: run { downloadedApk = null; downloadedVersion = null; return false }
+    override suspend fun installDownloadedApk(versionTag: String, integrity: UpdateArtifactIntegrity): Boolean {
+        val file = findReadyApk(versionTag, integrity) ?: return false
         return withContext(Dispatchers.Main) {
             try {
                 val context: Context = get()
@@ -185,19 +151,19 @@ actual object PlatformUpdateStrategy : KoinComponent {
      * 缓存中是否已有**指定版本**的可用安装包。
      * 按版本号检查，所以绝不会把上一次下载的旧包当成"已下载"。
      */
-    actual fun hasDownloadedApk(versionTag: String, integrity: UpdateArtifactIntegrity): Boolean {
-        val ready = apkStore().findReady(versionTag, integrity)
-        downloadedApk = ready
-        downloadedVersion = if (ready != null) versionTag else null
-        downloadedIntegrity = integrity
-        return ready != null
+    override suspend fun hasDownloadedApk(versionTag: String, integrity: UpdateArtifactIntegrity): Boolean =
+        findReadyApk(versionTag, integrity) != null
+
+    private suspend fun findReadyApk(versionTag: String, integrity: UpdateArtifactIntegrity): File? {
+        val context = currentCoroutineContext()
+        return apkStore().findReady(versionTag, integrity, context::ensureActive)
     }
 
     /**
      * 当前是否已被允许「安装未知来源应用」。
      * Android 8.0 起需要按应用单独授权。
      */
-    actual fun canInstallPackages(): Boolean {
+    override fun canInstallPackages(): Boolean {
         return try {
             val context: Context = get()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -211,18 +177,19 @@ actual object PlatformUpdateStrategy : KoinComponent {
     }
 
     /** 跳转到本应用的「安装未知应用」授权页 */
-    actual fun openInstallPermissionSettings() {
-        try {
+    actual fun openInstallPermissionSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return try {
             val context: Context = get()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                    data = Uri.parse("package:${context.packageName}")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+            context.startActivity(intent)
+            true
         } catch (e: Exception) {
             e.printStackTrace()
+            false
         }
     }
 }

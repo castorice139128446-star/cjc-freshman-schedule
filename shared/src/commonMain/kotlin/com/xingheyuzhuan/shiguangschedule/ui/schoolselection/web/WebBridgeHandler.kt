@@ -1,334 +1,241 @@
 package com.xingheyuzhuan.shiguangschedule.ui.schoolselection.web
 
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport
-import com.xingheyuzhuan.shiguangschedule.data.repository.CourseConversionRepository
-import com.xingheyuzhuan.shiguangschedule.data.repository.ImportSemesterSetup
+import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.CourseConfigJsonModel
+import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.CourseTableImportModel
+import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.ImportCourseJsonModel
+import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.TimeSlotJsonModel
+import com.xingheyuzhuan.shiguangschedule.data.repository.validateCourseImport
 import com.xingheyuzhuan.shiguangschedule.ui.components.ToastManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
-/**
- * JS Bridge 消息处理器，负责路由通信请求并与 Native 业务及 UI 进行交互。
- */
-class WebBridgeHandler(
+/** Native WebView callbacks and session state are confined to the UI thread. */
+class WebBridgeHandler internal constructor(
     private val coroutineScope: CoroutineScope,
     private val uiEventChannel: SendChannel<WebUiEvent>,
-    private val courseConversionRepository: CourseConversionRepository,
-    private val importSemesterSetup: ImportSemesterSetup,
+    internal val policy: SchoolWebPolicy?,
+    private val importCourseTable: suspend (String, CourseTableImportModel) -> Unit,
+    private val importMetadata: suspend (String, CourseTableImportModel) -> Unit,
+    private val requestSemesterSetup: suspend (String) -> Unit,
     private val onTaskCompleted: () -> Unit,
-    private val evaluateJs: (script: String, callback: ((String?) -> Unit)?) -> Unit
+    private val evaluateJs: (SchoolWebOrigin, String, ((String?) -> Unit)?) -> Unit,
+    private val showToast: (String) -> Unit = ToastManager::show
 ) {
-    private val json = CourseImportExport.json
-    private var importTableId: String? = null
-    private var successfullyImportedTableId: String? = null
+    private enum class State { Staging, Writing, Committed, Failed }
 
-    /**
-     * 设置当前导入的目标课表 ID。
-     */
-    fun setImportTableId(tableId: String?) {
-        this.importTableId = tableId
-        successfullyImportedTableId = null
+    private class Session(val token: String, val tableId: String, val origin: SchoolWebOrigin) {
+        var state = State.Staging
+        var pendingConfig: CourseConfigJsonModel? = null
+        var pendingTimeSlots: List<TimeSlotJsonModel>? = null
+        var successfullyImportedTableId: String? = null
+        var awaitingAlert = false
+
+        fun takeModel(courses: List<ImportCourseJsonModel> = emptyList()) =
+            CourseTableImportModel(courses, pendingTimeSlots, pendingConfig).also { clearPending() }
+
+        fun clearPending() {
+            pendingConfig = null
+            pendingTimeSlots = null
+        }
     }
 
-    /**
-     * 接收并解析来自 JS 端的消息 JSON 字符串。
-     */
-    fun onMessageReceived(jsonString: String) {
+    private val json = CourseImportExport.json
+    private var session: Session? = null
+    private var importJob: Job? = null
+
+    @OptIn(ExperimentalUuidApi::class)
+    internal fun beginImport(tableId: String, pageUrl: String): String? {
+        invalidateImport()
+        val origin = policy?.allowedOrigin(pageUrl) ?: return null
+        return Uuid.random().toString().also { session = Session(it, tableId, origin) }
+    }
+
+    internal fun invalidateImport(token: String? = null) {
+        if (token != null && session?.token != token) return
+        session?.clearPending()
+        session = null
+        importJob?.cancel()
+        importJob = null
+    }
+
+    internal fun onMessageReceived(jsonString: String, sourceUrl: String, mainFrameUrl: String, isMainFrame: Boolean) {
+        if (!isMainFrame) return
+        val origin = policy?.allowedOrigin(mainFrameUrl) ?: return
+        if (SchoolWebOrigin.parse(sourceUrl) != origin) return
+
+        val message = runCatching { bridgeJson.decodeFromString<JsBridgeMessage>(jsonString) }.getOrNull() ?: return
+        val active = session
+        if (active == null || active.token != message.importToken || active.origin != origin) {
+            reply(origin, message.callbackId, false, bridgeJson.encodeToString("导入会话已失效，请重新执行导入。"))
+            return
+        }
+
         try {
-            val message = bridgeJson.decodeFromString<JsBridgeMessage>(jsonString)
-            val callbackId = message.callbackId
-
             when (message.action) {
-                "showToast" -> parsePayload<ShowToastPayload>(message.payload)?.let {
-                    showToast(it.message)
-                }
-
-                "showAlert" -> parsePayload<ShowAlertPayload>(message.payload)?.let {
-                    showAlert(it.titleText, it.contentText, it.confirmText, callbackId)
-                }
-
-                "showPrompt" -> parsePayload<ShowPromptPayload>(message.payload)?.let {
-                    showPrompt(it.titleText, it.tipText, it.defaultText, it.validatorJsFunction, callbackId)
-                }
-
-                "showSingleSelection" -> parsePayload<ShowSingleSelectionPayload>(message.payload)?.let {
-                    showSingleSelection(it.titleText, it.itemsJsonString, it.defaultSelectedIndex, callbackId)
-                }
-
-                "saveImportedCourses" -> parsePayload<SaveCoursesPayload>(message.payload)?.let {
-                    saveImportedCourses(it.coursesJsonString, callbackId)
-                }
-
-                "saveCourseConfig" -> parsePayload<SaveConfigPayload>(message.payload)?.let {
-                    saveCourseConfig(it.configJsonString, callbackId)
-                }
-
-                "savePresetTimeSlots" -> parsePayload<SaveTimeSlotsPayload>(message.payload)?.let {
-                    savePresetTimeSlots(it.timeSlotsJsonString, callbackId)
-                }
-
-                "notifyTaskCompletion" -> notifyTaskCompletion()
+                "showToast" -> showToast(message.payloadAs<ShowToastPayload>().message)
+                "showAlert" -> showAlert(active, message.payloadAs(), message.callbackId)
+                "showPrompt" -> showPrompt(active, message.payloadAs(), message.callbackId)
+                "showSingleSelection" -> showSingleSelection(active, message.payloadAs(), message.callbackId)
+                "saveCourseConfig", "savePresetTimeSlots", "saveImportedCourses" -> handleWrite(active, message)
+                "notifyTaskCompletion" -> complete(active)
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            if (e is CancellationException) throw e
+            fail(active.origin, message.callbackId, e)
         }
     }
 
-    /**
-     * 显示短提示 Toast。
-     */
-    fun showToast(message: String) {
-        ToastManager.show(message)
-    }
-
-    /**
-     * 显示 Alert 确认弹窗。
-     */
-    fun showAlert(
-        titleText: String,
-        contentText: String,
-        confirmText: String? = null,
-        callbackId: String? = null
-    ) {
-        val resolvedConfirmText = confirmText ?: "确定"
-        val data = AlertDialogData(titleText, contentText, resolvedConfirmText)
-
-        val promiseCallback: (Boolean) -> Unit = { confirmed ->
-            if (callbackId != null) {
-                resolveJsPromise(callbackId, if (confirmed) "true" else "false")
-            }
-        }
-
-        val sendResult = uiEventChannel.trySend(WebUiEvent.ShowAlert(data, promiseCallback))
-        if (sendResult.isFailure && callbackId != null) {
-            rejectJsPromise(callbackId, "无法显示弹窗：事件队列已满")
-        }
-    }
-
-    /**
-     * 显示 Prompt 输入弹窗并支持 JS 校验。
-     */
-    fun showPrompt(
-        titleText: String,
-        tipText: String,
-        defaultText: String = "",
-        validatorJsFunction: String? = null,
-        callbackId: String? = null
-    ) {
-        val data = PromptDialogData(
-            title = titleText,
-            tip = tipText,
-            defaultText = defaultText,
-            validatorJsFunction = validatorJsFunction
-        )
-
-        val errorFlow = MutableSharedFlow<String?>(extraBufferCapacity = 1)
-
-        val onCancel: () -> Unit = {
-            if (callbackId != null) {
-                resolveJsPromise(callbackId, "null")
-            }
-        }
-
-        val onRequestValidation: (String, () -> Unit) -> Unit = { input, onSuccess ->
-            val encodedInput = bridgeJson.encodeToString(input)
-
-            if (data.validatorJsFunction.isNullOrEmpty()) {
-                if (callbackId != null) {
-                    resolveJsPromise(callbackId, encodedInput)
+    private fun handleWrite(active: Session, message: JsBridgeMessage) {
+        check(active.state == State.Staging && !active.awaitingAlert) { "当前导入会话无法接收写入。" }
+        try {
+            when (message.action) {
+                "saveCourseConfig" -> {
+                    val config = json.decodeFromString<CourseConfigJsonModel>(message.payloadAs<SaveConfigPayload>().configJsonString)
+                    validateCourseImport(CourseTableImportModel(emptyList(), config = config))
+                    active.pendingConfig = config
                 }
-                onSuccess()
-            } else {
-                val jsScript = "${data.validatorJsFunction}($encodedInput)"
-                evaluateJs(jsScript) { result ->
-                    val validationResult = result?.trim('\"')
-                    if (validationResult.isNullOrEmpty() || validationResult.equals("false", ignoreCase = true)) {
-                        if (callbackId != null) {
-                            resolveJsPromise(callbackId, encodedInput)
-                        }
-                        onSuccess()
-                    } else {
-                        coroutineScope.launch {
-                            errorFlow.emit(validationResult)
+                "savePresetTimeSlots" -> {
+                    val slots = json.decodeFromString<List<TimeSlotJsonModel>>(message.payloadAs<SaveTimeSlotsPayload>().timeSlotsJsonString)
+                    validateCourseImport(CourseTableImportModel(emptyList(), timeSlots = slots))
+                    active.pendingTimeSlots = slots
+                }
+                "saveImportedCourses" -> {
+                    val courses = json.decodeFromString<List<ImportCourseJsonModel>>(message.payloadAs<SaveCoursesPayload>().coursesJsonString)
+                    val model = active.takeModel(courses)
+                    validateCourseImport(model)
+                    active.state = State.Writing
+                    launchImport {
+                        try {
+                            importCourseTable(active.tableId, model)
+                            if (session !== active) return@launchImport
+                            active.successfullyImportedTableId = active.tableId
+                            active.state = State.Committed
+                            showToast("课程导入成功！课表已更新。")
+                            reply(active.origin, message.callbackId, true, "true")
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            active.state = State.Failed
+                            if (session === active) fail(active.origin, message.callbackId, e)
                         }
                     }
+                    return
                 }
-            }
-        }
-
-        val sendResult = uiEventChannel.trySend(
-            WebUiEvent.ShowPrompt(data, onRequestValidation, errorFlow.asSharedFlow(), onCancel)
-        )
-        if (sendResult.isFailure && callbackId != null) {
-            rejectJsPromise(callbackId, "无法显示输入框：事件队列已满")
-        }
-    }
-
-    /**
-     * 显示单选列表弹窗。
-     */
-    fun showSingleSelection(
-        titleText: String,
-        itemsJsonString: String,
-        defaultSelectedIndex: Int = -1,
-        callbackId: String? = null
-    ) {
-        try {
-            val items = json.decodeFromString<List<String>>(itemsJsonString)
-            val data = SingleSelectionDialogData(titleText, items, defaultSelectedIndex)
-
-            val promiseCallback: (Int?) -> Unit = { selectedIndex ->
-                if (callbackId != null) {
-                    resolveJsPromise(callbackId, selectedIndex?.toString() ?: "null")
-                }
-            }
-
-            val sendResult = uiEventChannel.trySend(WebUiEvent.ShowSingleSelection(data, promiseCallback))
-            if (sendResult.isFailure && callbackId != null) {
-                rejectJsPromise(callbackId, "无法显示列表：事件队列已满")
             }
         } catch (e: Exception) {
-            ToastManager.show("单选列表数据错误，无法显示。")
-            if (callbackId != null) {
-                rejectJsPromise(callbackId, "选项列表 JSON 无效: ${e.message}")
-            }
+            active.clearPending()
+            active.state = State.Failed
+            throw e
         }
+        reply(active.origin, message.callbackId, true, "true")
     }
 
-    /**
-     * 解析并保存导入的课程数据。
-     */
-    fun saveImportedCourses(coursesJsonString: String, callbackId: String? = null) {
-        coroutineScope.launch(Dispatchers.Default) {
-            val tableId = importTableId
-            if (tableId == null) {
-                coroutineScope.launch(Dispatchers.Main) {
-                    ToastManager.show("导入失败：未选择课表。")
-                    if (callbackId != null) rejectJsPromise(callbackId, "课表选择已取消。")
-                }
-                return@launch
-            }
+    private fun complete(active: Session) {
+        if (active.state == State.Writing || active.awaitingAlert) return
+        val model = active.takeModel()
+        session = null
+        if (active.state == State.Failed) return
 
-            val result = runCatching {
-                val importedCoursesList = json.decodeFromString<List<CourseImportExport.ImportCourseJsonModel>>(coursesJsonString)
-                courseConversionRepository.importCoursesFromList(tableId, importedCoursesList)
+        launchImport {
+            try {
+                if (model.config != null || model.timeSlots != null) importMetadata(active.tableId, model)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                fail(active.origin, null, e)
+                return@launchImport
             }
-
-            coroutineScope.launch(Dispatchers.Main) {
-                result.onSuccess {
-                    successfullyImportedTableId = tableId
-                    ToastManager.show("课程导入成功！课表已更新。")
-                    if (callbackId != null) resolveJsPromise(callbackId, "true")
-                }.onFailure { e ->
-                    ToastManager.show("课程导入失败: ${e.message}")
-                    if (callbackId != null) rejectJsPromise(callbackId, "课程导入失败: ${e.message}")
-                }
-            }
-        }
-    }
-
-    /**
-     * 解析并保存课表配置信息。
-     */
-    fun saveCourseConfig(configJsonString: String, callbackId: String? = null) {
-        coroutineScope.launch(Dispatchers.Default) {
-            val tableId = importTableId
-            if (tableId == null) {
-                coroutineScope.launch(Dispatchers.Main) {
-                    ToastManager.show("配置导入失败：未选择目标课表。")
-                    if (callbackId != null) rejectJsPromise(callbackId, "课表选择已取消或未设置。")
-                }
-                return@launch
-            }
-
-            val result = runCatching {
-                val importedConfig = json.decodeFromString<CourseImportExport.CourseConfigJsonModel>(configJsonString)
-                courseConversionRepository.importCourseConfig(tableId, importedConfig)
-            }
-
-            coroutineScope.launch(Dispatchers.Main) {
-                result.onSuccess {
-                    ToastManager.show("课表配置导入成功！")
-                    if (callbackId != null) resolveJsPromise(callbackId, "true")
-                }.onFailure { e ->
-                    ToastManager.show("课表配置导入失败: ${e.message}")
-                    if (callbackId != null) rejectJsPromise(callbackId, "课表配置导入失败: ${e.message}")
-                }
-            }
-        }
-    }
-
-    /**
-     * 解析并保存预设时间段信息。
-     */
-    fun savePresetTimeSlots(timeSlotsJsonString: String, callbackId: String? = null) {
-        coroutineScope.launch(Dispatchers.Default) {
-            val tableId = importTableId
-            if (tableId == null) {
-                coroutineScope.launch(Dispatchers.Main) {
-                    ToastManager.show("导入失败：未选择课表。")
-                    if (callbackId != null) rejectJsPromise(callbackId, "课表选择已取消。")
-                }
-                return@launch
-            }
-
-            val result = runCatching {
-                val importedTimeSlotsJson = json.decodeFromString<List<CourseImportExport.TimeSlotJsonModel>>(timeSlotsJsonString)
-                courseConversionRepository.importTimeSlots(tableId, importedTimeSlotsJson)
-            }
-
-            coroutineScope.launch(Dispatchers.Main) {
-                result.onSuccess {
-                    ToastManager.show("预设时间段导入成功！")
-                    if (callbackId != null) resolveJsPromise(callbackId, "true")
-                }.onFailure { e ->
-                    ToastManager.show("预设时间段导入失败: ${e.message}")
-                    if (callbackId != null) rejectJsPromise(callbackId, "预设时间段导入失败: ${e.message}")
-                }
-            }
-        }
-    }
-
-    /**
-     * 通知 Web 任务执行完成，清理上下文状态。
-     */
-    fun notifyTaskCompletion() {
-        val tableId = successfullyImportedTableId
-        successfullyImportedTableId = null
-        importTableId = null
-        coroutineScope.launch(Dispatchers.Main) {
-            // Do not prompt for cancelled/failed imports or duplicate completion messages.
-            if (tableId != null) importSemesterSetup.request(tableId)
+            active.successfullyImportedTableId?.let { requestSemesterSetup(it) }
             onTaskCompleted()
         }
     }
 
-    private inline fun <reified T> parsePayload(payloadJson: String?): T? {
-        if (payloadJson == null) return null
-        return try {
-            bridgeJson.decodeFromString<T>(payloadJson)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
+    private fun launchImport(block: suspend () -> Unit) {
+        importJob = coroutineScope.launch(start = CoroutineStart.LAZY) { block() }.also { it.start() }
+    }
+
+    private fun showAlert(active: Session, payload: ShowAlertPayload, callbackId: String?) {
+        check(!active.awaitingAlert) { "已有导入确认等待处理。" }
+        active.awaitingAlert = true
+        val data = AlertDialogData(payload.titleText, payload.contentText, payload.confirmText ?: "确定")
+        val sent = uiEventChannel.trySend(WebUiEvent.ShowAlert(data) { confirmed ->
+            if (session === active) {
+                active.awaitingAlert = false
+                if (!confirmed) invalidateImport(active.token)
+                reply(active.origin, callbackId, true, confirmed.toString())
+            }
+        })
+        if (sent.isFailure) {
+            invalidateImport(active.token)
+            error("无法显示导入确认。")
         }
     }
 
-    private fun resolveJsPromise(callbackId: String, resultRawJs: String) {
-        val script = buildJsCallbackScript(callbackId, isSuccess = true, resultRawJs = resultRawJs)
-        coroutineScope.launch(Dispatchers.Main) {
-            evaluateJs(script, null)
+    private fun showPrompt(active: Session, payload: ShowPromptPayload, callbackId: String?) {
+        val validator = payload.validatorJsFunction
+        val data = PromptDialogData(payload.titleText, payload.tipText, payload.defaultText, validator)
+        val errorFlow = MutableSharedFlow<String?>(extraBufferCapacity = 1)
+        val onCancel = {
+            if (session === active) {
+                invalidateImport(active.token)
+                reply(active.origin, callbackId, true, "null")
+            }
+        }
+        val validate: (String, () -> Unit) -> Unit = validation@{ input, onSuccess ->
+            if (session !== active) {
+                onSuccess()
+                return@validation
+            }
+            val encodedInput = bridgeJson.encodeToString(input)
+            if (validator.isNullOrEmpty()) {
+                reply(active.origin, callbackId, true, encodedInput)
+                onSuccess()
+            } else {
+                evaluateJs(active.origin, "$validator($encodedInput)") { result ->
+                    if (session !== active) return@evaluateJs
+                    val error = result?.trim('"')
+                    if (error.isNullOrEmpty() || error.equals("false", ignoreCase = true)) {
+                        reply(active.origin, callbackId, true, encodedInput)
+                        onSuccess()
+                    } else {
+                        errorFlow.tryEmit(error)
+                    }
+                }
+            }
+        }
+        check(uiEventChannel.trySend(WebUiEvent.ShowPrompt(data, validate, errorFlow.asSharedFlow(), onCancel)).isSuccess) {
+            "无法显示输入弹窗。"
         }
     }
 
-    private fun rejectJsPromise(callbackId: String, errorText: String) {
-        val safeErrorJson = bridgeJson.encodeToString(errorText)
-        val script = buildJsCallbackScript(callbackId, isSuccess = false, resultRawJs = safeErrorJson)
-        coroutineScope.launch(Dispatchers.Main) {
-            evaluateJs(script, null)
-        }
+    private fun showSingleSelection(active: Session, payload: ShowSingleSelectionPayload, callbackId: String?) {
+        val items = json.decodeFromString<List<String>>(payload.itemsJsonString)
+        val data = SingleSelectionDialogData(payload.titleText, items, payload.defaultSelectedIndex)
+        check(uiEventChannel.trySend(WebUiEvent.ShowSingleSelection(data) { index ->
+            if (session === active) {
+                if (index == null) invalidateImport(active.token)
+                reply(active.origin, callbackId, true, index?.toString() ?: "null")
+            }
+        }).isSuccess) { "无法显示选项列表。" }
+    }
+
+    private inline fun <reified T> JsBridgeMessage.payloadAs(): T =
+        bridgeJson.decodeFromString(requireNotNull(payload) { "导入消息缺少数据。" })
+
+    private fun reply(origin: SchoolWebOrigin, callbackId: String?, success: Boolean, result: String) {
+        if (callbackId != null) evaluateJs(origin, buildJsCallbackScript(callbackId, success, result), null)
+    }
+
+    private fun fail(origin: SchoolWebOrigin, callbackId: String?, exception: Exception) {
+        val error = "导入失败：${exception.message ?: "未知错误"}"
+        showToast(error)
+        reply(origin, callbackId, false, bridgeJson.encodeToString(error))
     }
 }

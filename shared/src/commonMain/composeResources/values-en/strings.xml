@@ -533,6 +533,7 @@
 
     <string name="backup_err_empty">The backup file is empty and cannot be restored</string>
     <string name="backup_err_corrupted">Failed to parse file; the data may be corrupted</string>
+    <string name="backup_err_style_after_course">Course tables were restored, but restoring the appearance failed (%1$s)</string>
     <string name="backup_err_version_too_new">This backup version is too new. Please upgrade the app and try again</string>
     <string name="item_backup_restore">Backup &amp; Restore</string>
     <string name="desc_backup_restore">Supports multi-channel backup via cloud drives and local files to secure your schedule data</string>

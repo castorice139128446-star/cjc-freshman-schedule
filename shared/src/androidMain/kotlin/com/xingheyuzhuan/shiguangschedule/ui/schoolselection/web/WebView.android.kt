@@ -3,8 +3,8 @@ package com.xingheyuzhuan.shiguangschedule.ui.schoolselection.web
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.view.ViewGroup
-import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -20,6 +20,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 
 actual val isDesktopPlatform: Boolean = false
 
@@ -33,16 +36,33 @@ actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
  */
 class AndroidWebViewController : WebViewController {
     var webViewInstance: WebView? = null
+    var onMainFrameNavigation: (() -> Unit)? = null
+    private var committedOrigin: SchoolWebOrigin? = null
+    override var hasSecureImportBridge: Boolean = false
 
     override val currentUrl: String
         get() = webViewInstance?.url ?: ""
 
+    override val currentDocumentUrl: String
+        get() = currentUrl.takeIf { committedOrigin != null && SchoolWebOrigin.parse(it) == committedOrigin }.orEmpty()
+
+    fun onNavigationStarted() {
+        committedOrigin = null
+        onMainFrameNavigation?.invoke()
+    }
+
+    fun onPageCommitted(url: String?) {
+        committedOrigin = SchoolWebOrigin.parse(url)
+    }
+
     override fun reload() {
+        onNavigationStarted()
         webViewInstance?.reload()
     }
 
     override fun goBack(): Boolean {
         return if (webViewInstance?.canGoBack() == true) {
+            onNavigationStarted()
             webViewInstance?.goBack()
             true
         } else {
@@ -64,32 +84,32 @@ class AndroidWebViewController : WebViewController {
 
     override fun evaluateJavascript(script: String, callback: ((String?) -> Unit)?) {
         webViewInstance?.post {
-            val finalScript = if (script.contains("_shiguangBridgeInjected")) {
-                script
-            } else {
-                """
-                $JS_BRIDGE_INIT
-                $script
-                """.trimIndent()
-            }
-
-            webViewInstance?.evaluateJavascript(finalScript) { res ->
-                callback?.invoke(res)
-            }
+            evaluate(script, callback)
         }
+    }
+
+    override fun evaluateJavascriptForOrigin(expectedOrigin: String, script: String, callback: ((String?) -> Unit)?) {
+        if (SchoolWebOrigin.parse(currentDocumentUrl)?.value != expectedOrigin) {
+            callback?.invoke(null)
+            return
+        }
+        val origin = bridgeJson.encodeToString(expectedOrigin)
+        evaluate("if (window === window.top && window.location.origin === $origin) {\n$script\n}", callback)
+    }
+
+    private fun evaluate(script: String, callback: ((String?) -> Unit)?) {
+        val view = webViewInstance
+        if (view == null) {
+            callback?.invoke(null)
+            return
+        }
+        view.evaluateJavascript("$JS_BRIDGE_INIT\n$script") { callback?.invoke(it) }
     }
 }
 
 @Composable
 actual fun rememberWebViewController(): WebViewController {
     return remember { AndroidWebViewController() }
-}
-
-class NativeBridge(private val handler: WebBridgeHandler) {
-    @JavascriptInterface
-    fun postMessage(jsonMessage: String) {
-        handler.onMessageReceived(jsonMessage)
-    }
 }
 
 @SuppressLint("JavascriptInterface", "SetJavaScriptEnabled")
@@ -122,6 +142,7 @@ actual fun PlatformWebView(
             loadedBaseUrl = url
             androidController?.webViewInstance?.let { wv ->
                 if (wv.url != url) {
+                    androidController.onNavigationStarted()
                     wv.loadUrl(url)
                 }
             }
@@ -141,6 +162,7 @@ actual fun PlatformWebView(
 
             val currentRealUrl = wv.url?.takeIf { it.isNotBlank() && it != "about:blank" } ?: url
             if (currentRealUrl.isNotBlank() && currentRealUrl != "about:blank") {
+                androidController.onNavigationStarted()
                 wv.loadUrl(currentRealUrl)
             }
         }
@@ -172,12 +194,29 @@ actual fun PlatformWebView(
                     }
 
                     androidController?.webViewInstance = this
+                    androidController?.onMainFrameNavigation = { bridgeHandler.invalidateImport() }
 
                     val delegate = WebCompatDelegate(this)
                     delegate.enhanceSettings(isDesktopMode)
 
                     addJavascriptInterface(WebPostBridge(), "WebPostService")
-                    addJavascriptInterface(NativeBridge(bridgeHandler), "_shiguangNativeBridge")
+                    val policy = bridgeHandler.policy
+                    if (androidController != null && policy != null &&
+                        WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+                    ) {
+                        WebViewCompat.addWebMessageListener(
+                            this, "_shiguangNativeBridge", policy.bridgeOriginRules
+                        ) { view, message, sourceOrigin, isMainFrame, _ ->
+                            if (!isMainFrame || view !== androidController.webViewInstance ||
+                                message.type != WebMessageCompat.TYPE_STRING
+                            ) return@addWebMessageListener
+                            val current = androidController.currentDocumentUrl
+                            val origin = policy.allowedOrigin(current) ?: return@addWebMessageListener
+                            if (SchoolWebOrigin.parse(sourceOrigin.toString()) != origin) return@addWebMessageListener
+                            message.data?.let { bridgeHandler.onMessageReceived(it, sourceOrigin.toString(), current, true) }
+                        }
+                        androidController.hasSecureImportBridge = true
+                    }
 
                     val baseChromeClient = object : WebChromeClient() {
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -192,8 +231,20 @@ actual fun PlatformWebView(
                     }
 
                     val baseViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                            if (request?.isForMainFrame == true) bridgeHandler.invalidateImport()
+                            return false
+                        }
+
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                            androidController?.onNavigationStarted()
                             currentOnProgressChange(0.1f)
+                        }
+
+                        override fun onPageCommitVisible(view: WebView?, url: String?) {
+                            if (SchoolWebOrigin.parse(url) == SchoolWebOrigin.parse(view?.url)) {
+                                androidController?.onPageCommitted(url)
+                            }
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
@@ -227,6 +278,10 @@ actual fun PlatformWebView(
 
     DisposableEffect(Unit) {
         onDispose {
+            bridgeHandler.invalidateImport()
+            androidController?.onMainFrameNavigation = null
+            androidController?.onNavigationStarted()
+            androidController?.hasSecureImportBridge = false
             androidController?.webViewInstance?.let { wv ->
                 wv.stopLoading()
                 wv.webChromeClient = null

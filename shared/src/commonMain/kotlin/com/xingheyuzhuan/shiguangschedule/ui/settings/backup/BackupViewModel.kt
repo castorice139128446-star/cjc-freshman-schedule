@@ -11,6 +11,7 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.BackupRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.CourseRecoveryStore
 import com.xingheyuzhuan.shiguangschedule.data.repository.CourseConversionRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.BACKUP_VALIDATION_ERROR
+import com.xingheyuzhuan.shiguangschedule.data.repository.StyleRestoreException
 import com.xingheyuzhuan.shiguangschedule.tool.ZipUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -39,6 +40,7 @@ import shiguangschedule.shared.generated.resources.backup_err_corrupted
 import shiguangschedule.shared.generated.resources.backup_err_empty
 import shiguangschedule.shared.generated.resources.backup_err_local_export_failed
 import shiguangschedule.shared.generated.resources.backup_err_restore_failed_prefix
+import shiguangschedule.shared.generated.resources.backup_err_style_after_course
 import shiguangschedule.shared.generated.resources.backup_err_upload_failed
 import shiguangschedule.shared.generated.resources.error_webdav_unconfigured
 import kotlin.random.Random
@@ -283,11 +285,11 @@ class BackupViewModel(
 
             client.close()
             val exception = result.exceptionOrNull()
-            val failPrefix = getString(Res.string.backup_err_restore_failed_prefix, exception?.message ?: "")
+            val failureMessage = exception?.let { restoreErrorMessage(it, it.message.orEmpty()) }
             _uiState.update {
                 it.copy(
                     isBusy = false,
-                    testResult = if (result.isSuccess) TestResult.Success else TestResult.Error(failPrefix)
+                    testResult = failureMessage?.let { TestResult.Error(it) } ?: TestResult.Success
                 )
             }
         }
@@ -402,11 +404,11 @@ class BackupViewModel(
                 e.message == BACKUP_VALIDATION_ERROR -> BACKUP_VALIDATION_ERROR
                 else -> "恢复未完成，请检查备份文件和存储空间。可从自动恢复点找回课表。"
             }
-            val failPrefix = getString(Res.string.backup_err_restore_failed_prefix, errMsg)
+            val failureMessage = restoreErrorMessage(e, errMsg)
             _uiState.update {
                 it.copy(
                     isBusy = false,
-                    testResult = TestResult.Error(failPrefix)
+                    testResult = TestResult.Error(failureMessage)
                 )
             }
             false
@@ -414,4 +416,11 @@ class BackupViewModel(
             temporaryZip?.let { runCatching { FileSystem.SYSTEM.delete(it, mustExist = false) } }
         }
     }
+
+    private suspend fun restoreErrorMessage(error: Throwable, fallback: String): String =
+        if (error is StyleRestoreException) {
+            getString(Res.string.backup_err_style_after_course, error.reason)
+        } else {
+            getString(Res.string.backup_err_restore_failed_prefix, fallback)
+        }
 }

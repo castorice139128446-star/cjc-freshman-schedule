@@ -141,16 +141,12 @@ fun ChannelSelectionDialog(
     )
 }
 
-/**
- * 更新检查结果弹窗
- *
- * 支持应用内下载：点「下载更新」后原地显示进度，下完直接拉起系统安装器，
- * 全程不需要跳浏览器。
- */
+/** 显示更新结果，并根据发布信息提供应用内下载或网页入口。 */
 @Composable
 fun UpdateResultDialog(
     showDialog: Boolean,
     updateStatus: UpdateStatus,
+    installVersion: String? = null,
     installState: UpdateInstallState = UpdateInstallState.Idle,
     /** 是否正停在「等用户去授权安装」这一步：为 true 时弹窗显示「等待授权…」，不再要求用户点按钮 */
     waitingInstallPermission: Boolean = false,
@@ -158,8 +154,20 @@ fun UpdateResultDialog(
     onDownloadClick: (String) -> Unit,
     onInstallClick: () -> Unit = {},
     onOpenInstallPermission: () -> Unit = {},
-    onRetryDownload: (String) -> Unit = {}
+    onRetryDownload: () -> Unit = {}
 ) {
+    if (installVersion != null && installState !is UpdateInstallState.Idle) {
+        UpdateInstallDialogContent(
+            versionName = installVersion,
+            installState = installState,
+            waitingInstallPermission = waitingInstallPermission,
+            onDismiss = onDismiss,
+            onInstallClick = onInstallClick,
+            onOpenInstallPermission = onOpenInstallPermission,
+            onRetryDownload = onRetryDownload
+        )
+        return
+    }
     if (!showDialog || updateStatus is UpdateStatus.Idle || updateStatus is UpdateStatus.NotSupported) return
 
     if (updateStatus is UpdateStatus.Checking) {
@@ -178,28 +186,16 @@ fun UpdateResultDialog(
         return
     }
 
-    // 进入下载 / 安装阶段后，弹窗内容整体换成进度视图
-    if (updateStatus is UpdateStatus.Found && installState !is UpdateInstallState.Idle) {
-        UpdateInstallDialogContent(
-            versionName = updateStatus.versionName,
-            installState = installState,
-            targetUrl = updateStatus.targetUrl,
-            waitingInstallPermission = waitingInstallPermission,
-            onDismiss = onDismiss,
-            onInstallClick = onInstallClick,
-            onOpenInstallPermission = onOpenInstallPermission,
-            onRetryDownload = onRetryDownload
-        )
-        return
-    }
-
     val (title, text, confirmBtn) = when (updateStatus) {
         is UpdateStatus.Found -> Triple(
             stringResource(Res.string.dialog_new_version_found, updateStatus.versionName),
             updateStatus.changelog,
             @Composable {
                 Button(onClick = { onDownloadClick(updateStatus.targetUrl) }) {
-                    Text(stringResource(Res.string.btn_download_update))
+                    Text(
+                        if (updateStatus.isDirectDownload) stringResource(Res.string.btn_download_update)
+                        else "打开下载页面"
+                    )
                 }
             }
         )
@@ -247,17 +243,14 @@ fun UpdateResultDialog(
 private fun UpdateInstallDialogContent(
     versionName: String,
     installState: UpdateInstallState,
-    targetUrl: String,
     waitingInstallPermission: Boolean,
     onDismiss: () -> Unit,
     onInstallClick: () -> Unit,
     onOpenInstallPermission: () -> Unit,
-    onRetryDownload: (String) -> Unit
+    onRetryDownload: () -> Unit
 ) {
-    val dismissable = installState !is UpdateInstallState.Downloading
-
     AlertDialog(
-        onDismissRequest = { if (dismissable) onDismiss() },
+        onDismissRequest = onDismiss,
         title = {
             Text(
                 when (installState) {
@@ -265,7 +258,7 @@ private fun UpdateInstallDialogContent(
                     is UpdateInstallState.ReadyToInstall -> "下载完成"
                     is UpdateInstallState.NeedInstallPermission ->
                         if (waitingInstallPermission) "等待安装授权" else "还需要安装权限"
-                    is UpdateInstallState.Failed -> "下载失败"
+                    is UpdateInstallState.Failed -> "更新失败"
                     else -> "更新"
                 }
             )
@@ -288,12 +281,6 @@ private fun UpdateInstallDialogContent(
                         } else {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "正在应用内下载，请勿关闭本页面…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
 
                     is UpdateInstallState.ReadyToInstall -> {
@@ -366,15 +353,13 @@ private fun UpdateInstallDialogContent(
                     }
                 }
                 is UpdateInstallState.Failed -> {
-                    Button(onClick = { onRetryDownload(targetUrl) }) { Text("重试") }
+                    Button(onClick = onRetryDownload) { Text("重试") }
                 }
                 else -> {}
             }
         },
         dismissButton = {
-            if (dismissable) {
-                TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) }
-            }
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) }
         }
     )
 }

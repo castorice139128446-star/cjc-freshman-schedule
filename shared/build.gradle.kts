@@ -103,6 +103,7 @@ kotlin {
 
         androidMain.dependencies {
             implementation(libs.androidx.sqlite.framework)
+            implementation(libs.androidx.webkit)
             implementation(libs.ktor.client.cio)
         }
 
@@ -118,6 +119,10 @@ kotlin {
 
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+        }
+        getByName("androidHostTest").dependencies {
+            // Run the real Room transaction with desktop SQLite on the host JVM.
+            implementation("androidx.sqlite:sqlite-bundled-jvm:${libs.versions.sqlite.get()}") { isTransitive = false }
         }
     }
 }

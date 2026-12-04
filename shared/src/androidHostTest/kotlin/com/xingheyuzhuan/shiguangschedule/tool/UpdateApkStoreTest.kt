@@ -8,6 +8,8 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.random.Random
 import kotlin.test.Test
@@ -18,7 +20,16 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 
 class UpdateApkStoreTest {
     companion object {
@@ -45,7 +56,13 @@ class UpdateApkStoreTest {
         finally { directory.deleteRecursively() }
     }
 
-    private fun serve(bytes: ByteArray, length: Int? = bytes.size, status: Int = 200, block: (String) -> Unit) {
+    private fun serve(
+        bytes: ByteArray,
+        length: Int? = bytes.size,
+        status: Int = 200,
+        afterSend: () -> Unit = {},
+        block: (String) -> Unit
+    ) {
         ServerSocket(0).use { server ->
             server.soTimeout = 10_000
             val worker = thread(isDaemon = true) {
@@ -57,6 +74,7 @@ class UpdateApkStoreTest {
                         val header = "HTTP/1.1 $status Test\r\nConnection: close\r\nContent-Type: application/vnd.android.package-archive\r\n" +
                             (length?.let { "Content-Length: $it\r\n" } ?: "") + "\r\n"
                         socket.getOutputStream().apply { write(header.toByteArray()); write(bytes); flush() }
+                        afterSend()
                     }
                 }
             }
@@ -138,12 +156,154 @@ class UpdateApkStoreTest {
         assertNotNull(download(store))
     }
 
+    @Test fun publishingNewApkRemovesOldUpdateFilesAndKeepsCurrentReceipt() = withStore { directory, store ->
+        val oldFiles = listOf(
+            "update-v9.39.apk",
+            "update-v9.39.apk.ready",
+            "update-v9.39.part.apk",
+            "update-v9.39.apk.part",
+            "update-v9.39.apk.ready.part",
+            "update-$VERSION.1.apk"
+        ).map { name -> File(directory, name).apply { writeText("old cache") } }
+        val unrelated = File(directory, "other-cache.apk").apply { writeText("unrelated") }
+        val nested = File(directory, "update-nested").apply { mkdir() }
+        val nestedFile = File(nested, "update-v9.39.apk").apply { writeText("nested") }
+
+        val ready = assertNotNull(download(store))
+        assertTrue(oldFiles.none(File::exists))
+        assertTrue(unrelated.isFile)
+        assertTrue(nestedFile.isFile)
+        assertEquals(ready, store.findReady(VERSION, integrity()))
+    }
+
+    @Test fun cancelledUnknownLengthDownloadStopsBeforeAnotherReadAndRemovesPartialApk() = withStore { directory, store ->
+        val releaseServer = CountDownLatch(1)
+        serve(apk.copyOf(64 * 1024), length = null, afterSend = {
+            releaseServer.await(5, TimeUnit.SECONDS)
+        }) { url ->
+            runBlocking {
+                val job = launch(Dispatchers.IO) {
+                    assertFailsWith<CancellationException> {
+                        store.download(url, VERSION, UpdateArtifactIntegrity(versionCode = 130)) { percent ->
+                            assertEquals(-1, percent)
+                            assertTrue(File(directory, "update-$VERSION.part.apk").isFile)
+                            currentCoroutineContext().cancel()
+                        }
+                    }
+                }
+                try {
+                    withTimeout(3_000) { job.join() }
+                } finally {
+                    releaseServer.countDown()
+                }
+            }
+        }
+        assertTrue(directory.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test fun cancelWhileWaitingForMoreNetworkBytesCleansFilesBeforeJoining() = withStore { directory, store ->
+        val releaseServer = CountDownLatch(1)
+        serve(apk.copyOf(64 * 1024), length = apk.size, afterSend = {
+            releaseServer.await(8, TimeUnit.SECONDS)
+        }) { url ->
+            runBlocking {
+                val receivedBytes = CompletableDeferred<Unit>()
+                val request = launch(Dispatchers.IO) {
+                    store.download(url, VERSION, integrity()) { receivedBytes.complete(Unit) }
+                }
+                try {
+                    withTimeout(5_000) { receivedBytes.await() }
+                    // The server has sent its only body fragment, leaving the client waiting for the next read.
+                    delay(100)
+                    assertTrue(File(directory, "update-$VERSION.part.apk").length() > 0)
+                    assertTrue(request.isActive)
+                    withTimeout(2_000) { request.cancelAndJoin() }
+                    assertTrue(request.isCancelled)
+                    assertTrue(directory.listFiles().orEmpty().isEmpty())
+                } finally {
+                    releaseServer.countDown()
+                }
+            }
+        }
+        assertNotNull(download(store))
+    }
+
     @Test fun completeReceiptSurvivesProcessRecreationAndPermissionReturn() = withStore { directory, store ->
         val ready = assertNotNull(download(store))
         val reopened = UpdateApkStore(directory) { _, _, _ -> true }
         assertEquals(ready.absolutePath, reopened.findReady(VERSION, integrity())?.absolutePath)
         assertNull(reopened.findReady("v9.41", integrity()))
         assertTrue(ready.exists())
+    }
+
+    @Test fun recreatedCheckerInstallsCachedApkUsingSavedRequest() = withStore { directory, store ->
+        val ready = assertNotNull(download(store))
+        val saved = PendingUpdateInstall(VERSION, "https://example.test/update.apk", integrity(), UpdateInstallPhase.AwaitingPermission)
+        val restored = Json.decodeFromString<PendingUpdateInstall>(Json.encodeToString(saved))
+        assertEquals(saved, restored)
+        val checker = UpdateChecker()
+        val installer = StoreInstaller(UpdateApkStore(directory) { _, _, _ -> true })
+
+        runBlocking {
+            assertNull(checker.artifactIntegrity(restored.versionTag, restored.downloadUrl))
+            assertEquals(UpdateFlowResult.InstallLaunched, checker.runUpdateFlow(
+                restored.downloadUrl, restored.versionTag, restored.integrity, allowDownload = false, installer
+            ) { error("Cached APK should not be downloaded again") })
+        }
+        assertEquals(0, installer.downloads)
+        assertEquals(ready.absolutePath, installer.installed?.absolutePath)
+    }
+
+    @Test fun recreatedCheckerReportsCorruptCacheAndCanRetryWithSavedIntegrity() = withStore { directory, store ->
+        val ready = assertNotNull(download(store))
+        ready.writeBytes(apk.copyOf(apk.size / 2))
+        val checker = UpdateChecker()
+        val savedIntegrity = integrity()
+        val installer = StoreInstaller(UpdateApkStore(directory) { _, _, _ -> true })
+
+        serve(apk) { url ->
+            runBlocking {
+                assertNull(checker.artifactIntegrity(VERSION, url))
+                assertEquals(UpdateFlowResult.DownloadFailed, checker.runUpdateFlow(
+                    url, VERSION, savedIntegrity, allowDownload = false, installer
+                ) {})
+                assertEquals(0, installer.downloads)
+                assertFalse(ready.exists())
+                assertNull(installer.installed)
+
+                assertEquals(UpdateFlowResult.InstallLaunched, checker.runUpdateFlow(
+                    url, VERSION, savedIntegrity, allowDownload = true, installer
+                ) {})
+            }
+        }
+        assertEquals(1, installer.downloads)
+        assertEquals(ready, installer.installed)
+    }
+
+    private class StoreInstaller(private val store: UpdateApkStore) : UpdateInstaller {
+        var downloads = 0
+        var installed: File? = null
+
+        override fun canInstallPackages() = true
+
+        override suspend fun hasDownloadedApk(versionTag: String, integrity: UpdateArtifactIntegrity): Boolean =
+            store.findReady(versionTag, integrity) != null
+
+        override suspend fun downloadApk(
+            url: String,
+            versionTag: String,
+            integrity: UpdateArtifactIntegrity,
+            onProgress: suspend (Int) -> Unit
+        ): Boolean {
+            downloads++
+            store.download(url, versionTag, integrity, onProgress)
+            return true
+        }
+
+        override suspend fun installDownloadedApk(versionTag: String, integrity: UpdateArtifactIntegrity): Boolean {
+            installed = store.findReady(versionTag, integrity)
+            return installed != null
+        }
     }
 
     @Test fun sameLengthCorruptionAfterDownloadIsDetectedBeforeInstall() = withStore { _, store ->

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -104,6 +106,7 @@ fun WeeklyScheduleScreen(
     viewModel: WeeklyScheduleViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val nextClass by viewModel.nextClass.collectAsStateWithLifecycle()
 
     val today = remember {
         Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
@@ -129,11 +132,38 @@ fun WeeklyScheduleScreen(
     // 节假日判断/取消都依赖它，必须与界面上真实显示的日期一致。
     var currentPageStartDate by remember { mutableStateOf<LocalDate?>(null) }
 
-    LaunchedEffect(pagerState.currentPage, uiState.firstDayOfWeek) {
+    val naturalWeek = uiState.currentWeekNumber
+    val totalWeeks = uiState.totalWeeks
+    val isFloating = uiState.floatingCourse != null
+    val snapDistance = remember(naturalWeek, totalWeeks, isFloating) {
+        if (isFloating && naturalWeek != null) {
+            val minPage = INFINITE_PAGER_CENTER + 1 - naturalWeek
+            val maxPage = INFINITE_PAGER_CENTER + totalWeeks - naturalWeek
+            object : PagerSnapDistance {
+                override fun calculateTargetPage(
+                    startPage: Int, suggestedTargetPage: Int, velocity: Float, pageSize: Int, pageSpacing: Int
+                ): Int = suggestedTargetPage.coerceIn(startPage - 1, startPage + 1).coerceIn(minPage, maxPage)
+            }
+        } else PagerSnapDistance.atMost(1)
+    }
+
+    // 低速松手时 Pager 可能直接吸附到最近的页，也要限制最终落页。
+    LaunchedEffect(isFloating, naturalWeek, totalWeeks) {
+        if (!isFloating || naturalWeek == null) return@LaunchedEffect
+        val availablePages = (INFINITE_PAGER_CENTER + 1 - naturalWeek)..
+            (INFINITE_PAGER_CENTER + totalWeeks - naturalWeek)
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            if (page !in availablePages) pagerState.scrollToPage(page.coerceIn(availablePages))
+        }
+    }
+
+    LaunchedEffect(uiState.firstDayOfWeek, naturalWeek, totalWeeks, isFloating) {
         snapshotFlow { pagerState.currentPage }
             .distinctUntilChanged()
             .collect { pageIndex ->
-                val offsetWeeks = (pageIndex - INFINITE_PAGER_CENTER).toLong()
+                val pageOffset = pageIndex - INFINITE_PAGER_CENTER
+                if (isFloating && naturalWeek != null && naturalWeek + pageOffset !in 1..totalWeeks) return@collect
+                val offsetWeeks = pageOffset.toLong()
                 val firstDay = DayOfWeek(uiState.firstDayOfWeek)
                 val thisMonday = getPreviousOrSameDay(today, firstDay)
                 val targetMonday = thisMonday.plus(offsetWeeks * 7, DateTimeUnit.DAY)
@@ -321,10 +351,8 @@ fun WeeklyScheduleScreen(
             ) {
                 // 顶部「下一节课」提示条（只占一行，不遮挡课表）
                 NextClassBar(
-                    // 始终用「今天的课」：滑到别的周时倒计时不应该跟着变
-                    courses = uiState.todayMergedCourses,
-                    timeSlots = uiState.timeSlots,
-                    isHoliday = uiState.todayIsHoliday,
+                    state = nextClass.state,
+                    nowMinutes = nextClass.nowMinutes,
                     // 用压栈式跳转，否则进了今日课表就退不回课表页
                     onClick = { onNavigatePushed(Destination.TodaySchedule) }
                 )
@@ -333,6 +361,7 @@ fun WeeklyScheduleScreen(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
                     beyondViewportPageCount = 1,
+                    flingBehavior = PagerDefaults.flingBehavior(pagerState, pagerSnapDistance = snapDistance),
                     userScrollEnabled = !isGridHolding
                 ) { pageIndex ->
 
@@ -368,8 +397,7 @@ fun WeeklyScheduleScreen(
                 val pageCourses = uiState.courseCache[pageMondayDate.toString()] ?: emptyList()
                 val gridState = rememberScheduleGridState(gridScrollState = gridScrollState)
 
-                val weekIndex = uiState.weekIndexInPager
-                val totalWeeks = uiState.totalWeeks
+                val weekIndex = naturalWeek?.let { it + (pageIndex - INFINITE_PAGER_CENTER) }
                 val weekStr = if (weekIndex != null && weekIndex in 1..totalWeeks) {
                     stringResource(Res.string.format_week_display, weekIndex)
                 } else {
@@ -392,7 +420,7 @@ fun WeeklyScheduleScreen(
                     )
                 }
 
-                val gridActions = remember(uiState, floatingDuration, snackbarMsg) {
+                val gridActions = remember(uiState, floatingDuration, snackbarMsg, pageIndex, weekIndex) {
                     object : ScheduleGridActions {
                         override fun onCourseBlockClicked(block: MergedCourseBlock) {
                             selectedBlockForDetail = block
@@ -400,7 +428,8 @@ fun WeeklyScheduleScreen(
 
                         override fun onGridCellClicked(day: Int, section: Int) {
                             if (floatingCourse != null) {
-                                val targetWeek = uiState.weekIndexInPager ?: uiState.currentWeekNumber ?: return
+                                if (pageIndex != pagerState.settledPage || pageMondayDate != uiState.pagerMondayDate) return
+                                val targetWeek = weekIndex?.takeIf { it in 1..totalWeeks } ?: return
                                 val startSec = section.toFloat()
                                 val endSec = if (composedStyle.scheduleMode == ScheduleModeProto.TIME_24H_MODE) {
                                     startSec + floatingDuration
@@ -513,7 +542,7 @@ fun WeeklyScheduleScreen(
 
                         override fun onInitiateFloatingMode(block: MergedCourseBlock) {
                             val targetCourseWrapper = block.courses.firstOrNull()
-                            val currentWeek = uiState.weekIndexInPager ?: uiState.currentWeekNumber
+                            val currentWeek = weekIndex?.takeIf { it in 1..totalWeeks }
                             if (targetCourseWrapper != null && currentWeek != null) {
                                 viewModel.enterFloatingMode(
                                     course = targetCourseWrapper,
@@ -568,10 +597,9 @@ fun WeeklyScheduleScreen(
             currentWeek = uiState.currentWeekNumber ?: 1,
             selectedWeek = uiState.weekIndexInPager ?: (uiState.currentWeekNumber ?: 1),
             onWeekSelected = { week ->
-                val currentWeekAtPage = uiState.weekIndexInPager ?: 1
-                val offset = week - currentWeekAtPage
-                coroutineScope.launch {
-                    pagerState.animateScrollToPage(pagerState.currentPage + offset)
+                if (week in 1..totalWeeks && naturalWeek != null) {
+                    val targetPage = INFINITE_PAGER_CENTER + (week - naturalWeek)
+                    coroutineScope.launch { pagerState.animateScrollToPage(targetPage) }
                 }
                 showWeekSelector = false
             },

@@ -59,6 +59,10 @@ interface CourseDao {
     @Suppress(RoomWarnings.QUERY_MISMATCH)
     fun getCoursesWithWeeksByTableId(courseTableId: String): Flow<List<CourseWithWeeks>>
 
+    @Transaction
+    @Query("SELECT * FROM courses WHERE id = :courseId")
+    suspend fun getCourseWithWeeksById(courseId: String): CourseWithWeeks?
+
     /**
      * 检查指定 ID 的课程是否存在。
      * 用于 Repository 判断是执行插入(Insert)还是精准更新(Update)。

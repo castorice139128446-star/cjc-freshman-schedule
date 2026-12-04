@@ -6,14 +6,13 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
-import io.ktor.http.URLProtocol
-import kotlinx.coroutines.flow.first
+import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * 节假日数据导入。
@@ -66,23 +65,22 @@ object ApiDateImporter {
     /**
      * 拉取并解析节假日数据。失败返回 null。
      */
-    suspend fun fetch(): HolidayData? {
+    suspend fun fetch(httpClient: HttpClient = client): HolidayData? {
         return try {
-            val text = client.get(BASE_URL) {
+            val response = httpClient.get(BASE_URL) {
                 header(
                     "User-Agent",
                     "Mozilla/5.0 (Linux; Android 10; SM-G973F) AppleWebKit/537.36 " +
                         "(KHTML, like Gecko) Chrome/91.0.4472.120 Mobile Safari/537.36"
                 )
-            }.bodyAsText()
-
-            val parsed = parse(text)
-            if (parsed == null) {
-                lastError = "返回内容无法解析"
-            } else {
-                lastError = null
             }
-            parsed
+            if (!response.status.isSuccess()) {
+                lastError = "HTTP ${response.status.value}"
+                return null
+            }
+            parse(response.bodyAsText())
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             lastError = e.message ?: e::class.simpleName ?: "未知错误"
             null
@@ -93,11 +91,16 @@ object ApiDateImporter {
      * 解析接口返回的 JSON。纯函数，便于单测。
      */
     fun parse(rawText: String): HolidayData? {
+        lastError = null
         return try {
             val root = json.parseToJsonElement(rawText).jsonObject
 
             // holiday 字段既可能是对象（按 MM-dd 作键），也可能是数组，两种都兜住
-            val holidayNode = root["holiday"] ?: return null
+            val holidayNode = root["holiday"]
+            if (holidayNode == null) {
+                lastError = "返回内容缺少 holiday 字段"
+                return null
+            }
 
             val holidays = mutableSetOf<String>()
             val workdays = mutableSetOf<String>()
@@ -118,8 +121,12 @@ object ApiDateImporter {
                 if (isHoliday) holidays.add(date) else workdays.add(date)
             }
 
-            if (holidays.isEmpty() && workdays.isEmpty()) null
-            else HolidayData(holidays = holidays, workdays = workdays)
+            if (holidays.isEmpty() && workdays.isEmpty()) {
+                lastError = "返回内容不包含有效的节假日或调休日期"
+                null
+            } else {
+                HolidayData(holidays = holidays, workdays = workdays)
+            }
 
         } catch (e: Exception) {
             lastError = "JSON 解析失败: ${e.message}"
@@ -138,21 +145,9 @@ object ApiDateImporter {
      */
     suspend fun shouldAutoUpdate(appSettingsRepository: AppSettingsRepository): Boolean {
         val settings = appSettingsRepository.getAppSettingsOnce()
-        if (settings.skippedDates.isEmpty()) return true
-
         val last = settings.lastHolidayUpdateMillis
         if (last <= 0L) return true
         return System.currentTimeMillis() - last >= AUTO_UPDATE_INTERVAL_MILLIS
-    }
-
-    /**
-     * 每月自动更新：到点才真的联网。
-     *
-     * @return 是否成功更新
-     */
-    suspend fun autoUpdateIfDue(appSettingsRepository: AppSettingsRepository): Boolean {
-        if (!shouldAutoUpdate(appSettingsRepository)) return false
-        return importAndSaveSkippedDates(appSettingsRepository)
     }
 
     /**
@@ -164,21 +159,17 @@ object ApiDateImporter {
      *
      * @return 是否成功保存
      */
-    suspend fun importAndSaveSkippedDates(appSettingsRepository: AppSettingsRepository): Boolean {
-        val data = fetch() ?: return false
-        if (data.holidays.isEmpty()) return false
+    suspend fun importAndSaveSkippedDates(
+        appSettingsRepository: AppSettingsRepository,
+        httpClient: HttpClient = client
+    ): Boolean {
+        val data = fetch(httpClient) ?: return false
 
         return try {
-            val current = appSettingsRepository.getAppSettings().first()
-            val merged = (current.skippedDates + data.holidays) - data.workdays
-
-            appSettingsRepository.insertOrUpdateAppSettings(
-                current.copy(
-                    skippedDates = merged,
-                    lastHolidayUpdateMillis = System.currentTimeMillis()
-                )
-            )
+            appSettingsRepository.updateHolidayDates(data.holidays, data.workdays, System.currentTimeMillis())
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             lastError = e.message ?: "保存失败"
             false

@@ -117,13 +117,10 @@ object CompactNativeRenderer {
             val itemRv = RemoteViews(context.packageName, R.layout.widget_item_course_common)
             itemRv.setTextViewText(R.id.tv_course_name, course.name)
             itemRv.setTextViewText(R.id.tv_course_position, course.position)
-            // 时间后面带上倒计时（明天的课程不加，没有意义）
-            val timeText = if (isTomorrow) {
-                "${course.start_time.take(5)}-${course.end_time.take(5)}"
-            } else {
+            itemRv.setTextViewText(
+                R.id.tv_course_time,
                 WidgetCountdown.timeText(course.start_time, course.end_time)
-            }
-            itemRv.setTextViewText(R.id.tv_course_time, timeText)
+            )
 
             if (!(course.teacher.isBlank())) {
                 itemRv.setViewVisibility(R.id.tv_course_teacher, View.VISIBLE)
@@ -135,7 +132,7 @@ object CompactNativeRenderer {
             // 颜色处理
             val style = snapshot.style
             val colorInt = course.color_int
-            if (style != null && colorInt < style.course_color_maps.size) {
+            if (style != null && colorInt in style.course_color_maps.indices) {
                 val colorPair = style.course_color_maps[colorInt]
                 itemRv.setInt(R.id.course_indicator, "setColorFilter",
                     colorPair.light_color.toInt()

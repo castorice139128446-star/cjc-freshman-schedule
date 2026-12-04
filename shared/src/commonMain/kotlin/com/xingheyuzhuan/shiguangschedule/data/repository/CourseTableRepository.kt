@@ -1,6 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.data.repository
 
 import androidx.room3.Transaction
+import androidx.room3.withWriteTransaction
 import com.xingheyuzhuan.shiguangschedule.data.db.main.Course
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseDao
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
@@ -9,6 +10,7 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableDao
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWeek
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWeekDao
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWithWeeks
+import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeSlot
 import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeTable
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +36,8 @@ class CourseTableRepository(
     private val courseDao: CourseDao,
     private val courseWeekDao: CourseWeekDao,
     private val timeScheduleRepository: TimeScheduleRepository,
-    private val appSettingsRepository: AppSettingsRepository
+    private val appSettingsRepository: AppSettingsRepository,
+    private val database: MainAppDatabase
 ) {
     private val repositoryScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
@@ -185,6 +188,37 @@ class CourseTableRepository(
             CourseWeek(courseId = processedCourse.id, weekNumber = week)
         }
         courseWeekDao.updateCourseWeeks(processedCourse.id, courseWeeks)
+    }
+
+    /** 按数据库里的当前周次移动一门课的一次排课。 */
+    suspend fun moveCourseOccurrence(
+        tableId: String,
+        sourceWeek: Int,
+        targetWeek: Int,
+        updatedCourse: Course
+    ) = database.withWriteTransaction {
+        require(tableId == updatedCourse.courseTableId && courseTableDao.getCourseTableById(tableId) != null)
+        val totalWeeks = appSettingsRepository.getCourseConfigOnce(tableId)?.semesterTotalWeeks ?: 20
+        require(sourceWeek in 1..totalWeeks && targetWeek in 1..totalWeeks && updatedCourse.day in 1..7)
+        val source = requireNotNull(courseDao.getCourseWithWeeksById(updatedCourse.id))
+        require(source.course.courseTableId == tableId && source.weeks.any { it.weekNumber == sourceWeek })
+
+        val movedCourse = source.course.copy(
+            day = updatedCourse.day,
+            startSection = updatedCourse.startSection,
+            endSection = updatedCourse.endSection,
+            isCustomTime = updatedCourse.isCustomTime,
+            customStartTime = updatedCourse.customStartTime,
+            customEndTime = updatedCourse.customEndTime
+        )
+        if (source.weeks.size == 1) {
+            upsertCourse(movedCourse, listOf(targetWeek))
+        } else {
+            courseWeekDao.deleteCourseWeeksForCourseAndWeek(listOf(movedCourse.id), sourceWeek)
+            val splitCourse = movedCourse.copy(id = Uuid.random().toString())
+            courseDao.insertAll(listOf(splitCourse))
+            courseWeekDao.insertAll(listOf(CourseWeek(splitCourse.id, targetWeek)))
+        }
     }
 
     /**

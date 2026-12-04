@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
@@ -33,10 +34,10 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.CredentialRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.SchoolHistoryRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.SchoolRepository
 import com.xingheyuzhuan.shiguangschedule.tool.UpdateChecker
-import com.xingheyuzhuan.shiguangschedule.tool.UpdateFlowResult
-import com.xingheyuzhuan.shiguangschedule.tool.UpdateInstallPermissionEffect
+import com.xingheyuzhuan.shiguangschedule.tool.UpdateInstallState
 import com.xingheyuzhuan.shiguangschedule.tool.UpdatePlatform
 import com.xingheyuzhuan.shiguangschedule.tool.UpdateStatus
+import com.xingheyuzhuan.shiguangschedule.tool.rememberUpdateInstallation
 import com.xingheyuzhuan.shiguangschedule.ui.components.AdaptiveNavigationScaffold
 import com.xingheyuzhuan.shiguangschedule.ui.components.ToastManager
 import com.xingheyuzhuan.shiguangschedule.ui.components.ImportSemesterDateDialog
@@ -70,6 +71,7 @@ import com.xingheyuzhuan.shiguangschedule.ui.settings.time.SingleScheduleEditScr
 import com.xingheyuzhuan.shiguangschedule.ui.settings.time.TimeScheduleManagementScreen
 import com.xingheyuzhuan.shiguangschedule.ui.theme.ShiguangScheduleTheme
 import com.xingheyuzhuan.shiguangschedule.ui.today.TodayScheduleScreen
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -129,6 +131,9 @@ private suspend fun resolveAutoImportDest(
 fun App() {
     val viewModel: SettingsViewModel = koinViewModel()
     val state by viewModel.uiState.collectAsState()
+    val updateChecker: UpdateChecker = koinInject()
+    val installation = rememberUpdateInstallation(updateChecker)
+    val checkForUpdates = remember { installation.pending == null }
 
     // 首次引导：当「当前课表里一节课都没有」时，提示去教务系统导入。
     //  - 没保存过账号密码 → 先显示账号密码页，填完自动跳教务
@@ -139,12 +144,12 @@ fun App() {
     val schoolHistoryRepository: SchoolHistoryRepository = koinInject()
 
     val hasSavedCredential by credentialRepository.enabledFlow.collectAsState(initial = null)
-    var gateChecked by remember { mutableStateOf(false) }
-    var showGate by remember { mutableStateOf(false) }
+    var showGate by rememberSaveable { mutableStateOf(false) }
+    // 恢复已进入的导航，避免授权返回时重新进入启动引导。
+    var startResolved by rememberSaveable { mutableStateOf(false) }
+    var gateChecked by remember { mutableStateOf(startResolved) }
     // 启动引导判定出的「自动打开教务导入」目的地；作为 AppNavigation 的初始页面
     var autoOpenDest by remember { mutableStateOf<Destination?>(null) }
-    // 是否已经完成过首次引导判定（判完就不再改初始页面）
-    var startResolved by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     if (state.isReady) {
@@ -210,176 +215,84 @@ fun App() {
 
             // 启动时自动检查更新；
             // 有新版时用顶部横幅提示（不弹窗），不影响看课表。
-            val updateChecker: UpdateChecker = koinInject()
             val appVersionName: String = koinInject(named("AppVersionName"))
             var bannerState by remember { mutableStateOf<UpdateBannerState>(UpdateBannerState.Hidden) }
 
             LaunchedEffect(Unit) {
+                if (!checkForUpdates) return@LaunchedEffect
                 val result = updateChecker.checkUpdate(UpdatePlatform.CUSTOM, appVersionName)
                 if (result is UpdateStatus.Found) {
                     bannerState = UpdateBannerState.Available(
                         versionName = result.versionName,
                         changelog = result.changelog,
-                        downloadUrl = result.targetUrl
+                        downloadUrl = result.targetUrl,
+                        isDirectDownload = result.isDirectDownload
                     )
                 }
             }
 
-            // 节假日信息：每 30 天自动联网更新一次（约等于每月一次）。
-            // 手里没数据时会强制尝试获取，并把结果明确提示出来
-            //（之前失败是完全静默的，用户根本不知道发生了什么）。
+            // 节假日信息每 30 天更新一次，首次获取时提示结果。
             val holidayRepository: AppSettingsRepository = koinInject()
             LaunchedEffect(Unit) {
                 try {
+                    if (!ApiDateImporter.shouldAutoUpdate(holidayRepository)) return@LaunchedEffect
                     val existing = holidayRepository.getAppSettingsOnce().skippedDates
-                    val updated = ApiDateImporter.autoUpdateIfDue(holidayRepository)
+                    val updated = ApiDateImporter.importAndSaveSkippedDates(holidayRepository)
                     if (existing.isEmpty()) {
                         ToastManager.show(
                             if (updated) "节假日信息已获取"
                             else "节假日获取失败：${ApiDateImporter.lastError ?: "未知原因"}"
                         )
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     ToastManager.show("节假日获取异常：${e.message ?: "未知"}")
                 }
             }
 
-            // 记录本轮要下载的地址，供失败后「重试」使用
-            var pendingUrl by remember { mutableStateOf("") }
-            var pendingVersion by remember { mutableStateOf("") }
-            // 本流程是否正停在「等用户去授权安装」这一步。
-            // 它是自动跳授权页、以及回到 App 后自动安装的唯一开关，
-            // 成功 / 取消 / 关闭横幅时都会清掉，保证不会每次回前台都弹安装器。
-            var waitingInstallPermission by remember { mutableStateOf(false) }
-
-            // 统一的更新流程：下载 → （缺权限则引导授权）→ 安装
-            // 已下载过就不会重复下载，授权回来后会自动直接安装
-            val runUpdate: (String, String) -> Unit = { url, version ->
-                pendingUrl = url
-                pendingVersion = version
-                bannerState = UpdateBannerState.Downloading(version, 0)
-                scope.launch {
-                    val result = updateChecker.runUpdateFlow(url, version) { percent ->
-                        bannerState = UpdateBannerState.Downloading(version, percent)
-                    }
-                    bannerState = when (result) {
-                        is UpdateFlowResult.InstallLaunched -> {
-                            waitingInstallPermission = false
-                            UpdateBannerState.Hidden
-                        }
-
-                        is UpdateFlowResult.NeedPermission -> {
-                            // 包已经下好了，只是缺授权：进入「等待授权」状态
-                            waitingInstallPermission = true
-                            UpdateBannerState.NeedPermission(version, waiting = true)
-                        }
-
-                        is UpdateFlowResult.DownloadFailed -> {
-                            waitingInstallPermission = false
-                            UpdateBannerState.Failed(
-                                message = "下载失败",
-                                versionName = version,
-                                downloadUrl = url
-                            )
-                        }
-
-                        is UpdateFlowResult.InstallFailed -> {
-                            waitingInstallPermission = false
-                            UpdateBannerState.Failed(
-                                message = "安装启动失败",
-                                versionName = version,
-                                downloadUrl = url
-                            )
-                        }
-                    }
-                }
+            fun dismissUpdate() {
+                installation.dismiss()
+                bannerState = UpdateBannerState.Hidden
             }
 
-            // 缺权限时直接跳系统授权页，不用用户再点一次「去授权」。
-            // key 是状态实例：同一轮授权只跳一次，重新发起更新会得到新实例、可再次跳转。
-            LaunchedEffect(bannerState) {
-                val s = bannerState
-                if (s is UpdateBannerState.NeedPermission && s.waiting) {
-                    updateChecker.openInstallPermissionSettings()
+            val visibleBanner = installation.pending?.let { request ->
+                when (val installState = installation.state) {
+                    UpdateInstallState.Idle -> UpdateBannerState.Hidden
+                    is UpdateInstallState.Downloading -> UpdateBannerState.Downloading(request.versionTag, installState.percent)
+                    UpdateInstallState.ReadyToInstall -> UpdateBannerState.ReadyToInstall(request.versionTag)
+                    UpdateInstallState.NeedInstallPermission -> UpdateBannerState.NeedPermission(
+                        request.versionTag,
+                        waiting = installation.waitingForPermission
+                    )
+                    is UpdateInstallState.Failed -> UpdateBannerState.Failed(installState.message, request.versionTag, request.downloadUrl)
                 }
-            }
+            } ?: bannerState
 
-            val startDownload: () -> Unit = {
-                val url = when (val s = bannerState) {
-                    is UpdateBannerState.Available -> s.downloadUrl
-                    is UpdateBannerState.Failed -> s.downloadUrl
-                    else -> ""
-                }
-                if (url.isNotEmpty()) {
-                    val version = when (val s = bannerState) {
-                        is UpdateBannerState.Available -> s.versionName
-                        is UpdateBannerState.Failed -> s.versionName
-                        else -> ""
-                    }
-                    runUpdate(url, version)
-                }
-            }
-
-            // 用户从系统授权页回来后：已授权就直接装，没授权只提示一次，不死循环跳授权页
-            val installPendingApk: suspend () -> Unit = {
-                if (waitingInstallPermission && pendingUrl.isNotEmpty()) {
-                    if (updateChecker.canInstallPackages()) {
-                        waitingInstallPermission = false
-                        val result = updateChecker.runUpdateFlow(pendingUrl, pendingVersion) {
-                            bannerState = UpdateBannerState.Downloading(pendingVersion, it)
-                        }
-                        bannerState = when (result) {
-                            is UpdateFlowResult.InstallLaunched -> UpdateBannerState.Hidden
-                            is UpdateFlowResult.InstallFailed -> UpdateBannerState.Failed(
-                                message = "安装启动失败",
-                                versionName = pendingVersion,
-                                downloadUrl = pendingUrl
-                            )
-
-                            is UpdateFlowResult.DownloadFailed -> UpdateBannerState.Failed(
-                                message = "下载失败",
-                                versionName = pendingVersion,
-                                downloadUrl = pendingUrl
-                            )
-
-                            is UpdateFlowResult.NeedPermission ->
-                                UpdateBannerState.NeedPermission(pendingVersion, waiting = false)
-                        }
-                    } else {
-                        // 空手回来：停下来给一次明确提示，把决定权交回用户
-                        waitingInstallPermission = false
-                        bannerState = UpdateBannerState.NeedPermission(pendingVersion, waiting = false)
-                    }
-                }
-            }
-
-            // 用生命周期感知的方式监听「回到前台」：必须包住整个界面才拿得到正确的宿主生命周期
-            UpdateInstallPermissionEffect(onResumed = installPendingApk) {
             Column(modifier = Modifier.fillMaxSize()) {
                 UpdateBanner(
-                    state = bannerState,
-                    onDownload = startDownload,
-                    // 「安装」：此时包已下好，会直接安装，不会重复下载
-                    onInstall = {
-                        if (pendingUrl.isNotEmpty()) {
-                            runUpdate(pendingUrl, pendingVersion)
+                    state = visibleBanner,
+                    onDownload = {
+                        when (visibleBanner) {
+                            is UpdateBannerState.Available -> {
+                                if (visibleBanner.isDirectDownload) {
+                                    if (installation.start(visibleBanner.versionName, visibleBanner.downloadUrl)) {
+                                        bannerState = UpdateBannerState.Hidden
+                                    }
+                                } else {
+                                    dismissUpdate()
+                                    updateChecker.launchUpdate(visibleBanner.downloadUrl)
+                                }
+                            }
+                            is UpdateBannerState.Failed -> installation.retry()
+                            else -> Unit
                         }
                     },
-                    onOpenPermission = {
-                        // 手动重试：重新进入等待状态，随后的 ON_RESUME 会再自动装一次
-                        waitingInstallPermission = true
-                        bannerState = UpdateBannerState.NeedPermission(pendingVersion, waiting = true)
-                        updateChecker.openInstallPermissionSettings()
-                    },
-                    onDismiss = {
-                        // 关掉横幅即视为放弃本轮：清掉等待状态，回前台不会再弹安装器
-                        waitingInstallPermission = false
-                        bannerState = UpdateBannerState.Hidden
-                    }
+                    onOpenPermission = installation::requestPermission,
+                    onDismiss = ::dismissUpdate
                 )
 
-        AppNavigation(startDestination = startDest)
-            }
+                AppNavigation(startDestination = startDest)
             }
         }
     } else {
