@@ -110,11 +110,11 @@ data class AppSettingsModel(
     /** 应用启动时显示的页面 */
     val startScreen: StartScreen = StartScreen.COURSE_SCHEDULE,
 
-    /** 应用主题模式 */
-    val themeMode: AppThemeMode = AppThemeMode.FOLLOW_SYSTEM,
+    /** 应用主题模式（默认清爽浅色，可在设置中随时切换深色或跟随系统） */
+    val themeMode: AppThemeMode = AppThemeMode.LIGHT,
 
-    /** 是否开启动态取色 (Material You) */
-    val useDynamicColor: Boolean = true,
+    /** 是否开启动态取色 (Material You)，默认关闭以保持统一浅色视觉 */
+    val useDynamicColor: Boolean = false,
 
     /** 自定义浅色主题主色 */
     val customLightPrimary: Long = DefaultThemeColor.toArgb().toLong(),
@@ -148,27 +148,55 @@ data class AppSettingsModel(
         val KEY_CUSTOM_LIGHT_PRIMARY = longPreferencesKey("custom_light_primary")
         val KEY_CUSTOM_DARK_PRIMARY = longPreferencesKey("custom_dark_primary")
         val KEY_DEVELOPER_MODE_ENABLED = booleanPreferencesKey("developer_mode_enabled")
+        /** v9.44 浅色主题升级标记：首次从旧版覆盖安装时平滑升级旧默认灰蓝/跟随系统配置，之后始终尊重用户选择 */
+        val KEY_UI_LIGHT_THEME_MIGRATED_V944 = booleanPreferencesKey("ui_light_theme_migrated_v944")
+
+        /** 旧版默认主色（#FF3F51B5，兼容有符号与无符号 Long 存储形式） */
+        private const val LEGACY_PRIMARY_UNSIGNED = 0xFF3F51B5L
+        private val LEGACY_PRIMARY_SIGNED = 0xFF3F51B5.toInt().toLong()
 
         /**
          * 从 Preferences 中解析出 AppSettingsModel
          */
         fun fromPreferences(prefs: Preferences, fallbackTableId: String): AppSettingsModel {
             val d = AppSettingsModel() // 默认值模板
+            val rawThemeMode = prefs[KEY_THEME_MODE]?.let { AppThemeMode.fromString(it) }
+            val rawUseDynamic = prefs[KEY_USE_DYNAMIC_COLOR]
+            val rawLightPrimary = prefs[KEY_CUSTOM_LIGHT_PRIMARY]
+            val rawDarkPrimary = prefs[KEY_CUSTOM_DARK_PRIMARY]
+
+            val alreadyMigrated = prefs[KEY_UI_LIGHT_THEME_MIGRATED_V944] == true
+            val isLegacyLightPrimary = rawLightPrimary == null ||
+                rawLightPrimary == LEGACY_PRIMARY_UNSIGNED ||
+                rawLightPrimary == LEGACY_PRIMARY_SIGNED
+            val isLegacyDarkPrimary = rawDarkPrimary == null ||
+                rawDarkPrimary == LEGACY_PRIMARY_UNSIGNED ||
+                rawDarkPrimary == LEGACY_PRIMARY_SIGNED
+            val isUntouchedLegacyTheme = !alreadyMigrated &&
+                (rawThemeMode == null || rawThemeMode == AppThemeMode.FOLLOW_SYSTEM) &&
+                (rawUseDynamic == null || rawUseDynamic == true) &&
+                isLegacyLightPrimary
+
+            val resolvedThemeMode = if (isUntouchedLegacyTheme) d.themeMode else (rawThemeMode ?: d.themeMode)
+            val resolvedUseDynamic = if (isUntouchedLegacyTheme) d.useDynamicColor else (rawUseDynamic ?: d.useDynamicColor)
+            val resolvedLightPrimary = if (isUntouchedLegacyTheme) d.customLightPrimary else (rawLightPrimary ?: d.customLightPrimary)
+            val resolvedDarkPrimary = if (isUntouchedLegacyTheme && isLegacyDarkPrimary) d.customDarkPrimary else (rawDarkPrimary ?: d.customDarkPrimary)
+
             return AppSettingsModel(
                 currentCourseTableId = prefs[KEY_CURRENT_COURSE_TABLE_ID] ?: fallbackTableId.ifEmpty { d.currentCourseTableId },
                 reminderEnabled = prefs[KEY_REMINDER_ENABLED] ?: d.reminderEnabled,
                 remindBeforeMinutes = prefs[KEY_REMIND_BEFORE_MINUTES] ?: d.remindBeforeMinutes,
                 skippedDates = prefs[KEY_SKIPPED_DATES] ?: d.skippedDates,
-            lastHolidayUpdateMillis = prefs[KEY_LAST_HOLIDAY_UPDATE] ?: d.lastHolidayUpdateMillis,
+                lastHolidayUpdateMillis = prefs[KEY_LAST_HOLIDAY_UPDATE] ?: d.lastHolidayUpdateMillis,
                 autoModeEnabled = prefs[KEY_AUTO_MODE_ENABLED] ?: d.autoModeEnabled,
                 autoControlMode = AutoControlMode.fromString(prefs[KEY_AUTO_CONTROL_MODE]),
                 compatWearableSync = prefs[KEY_COMPAT_WEARABLE_SYNC] ?: d.compatWearableSync,
                 showNonCurrentWeekCourses = prefs[KEY_SHOW_NON_CURRENT_WEEK_COURSES] ?: d.showNonCurrentWeekCourses,
                 startScreen = prefs[KEY_START_SCREEN]?.let { StartScreen.fromString(it) } ?: d.startScreen,
-                themeMode = prefs[KEY_THEME_MODE]?.let { AppThemeMode.fromString(it) } ?: d.themeMode,
-                useDynamicColor = prefs[KEY_USE_DYNAMIC_COLOR] ?: d.useDynamicColor,
-                customLightPrimary = prefs[KEY_CUSTOM_LIGHT_PRIMARY] ?: d.customLightPrimary,
-                customDarkPrimary = prefs[KEY_CUSTOM_DARK_PRIMARY] ?: d.customDarkPrimary,
+                themeMode = resolvedThemeMode,
+                useDynamicColor = resolvedUseDynamic,
+                customLightPrimary = resolvedLightPrimary,
+                customDarkPrimary = resolvedDarkPrimary,
                 developerModeEnabled = prefs[KEY_DEVELOPER_MODE_ENABLED] ?: d.developerModeEnabled,
             )
         }

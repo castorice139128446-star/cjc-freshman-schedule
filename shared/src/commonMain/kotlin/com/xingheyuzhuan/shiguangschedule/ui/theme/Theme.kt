@@ -56,12 +56,42 @@ fun ShiguangScheduleTheme(
     themeMode: AppThemeMode = AppThemeMode.FOLLOW_SYSTEM,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = rememberColorScheme(
+    val rawColorScheme = rememberColorScheme(
         darkTheme = darkTheme,
         dynamicColor = dynamicColor,
         customLightPrimary = customLightPrimary,
         customDarkPrimary = customDarkPrimary
     )
+
+    // 浅色模式下统一使用「晨光纸感」中性层阶：
+    // 浅瓷灰画布 (#F6F8FC) + 纯白卡片 (#FFFFFF) + 清晰石墨文字 (#0F172A)，
+    // 保留动态取色或用户自定义主色，避免浅色页发灰发闷。
+    val colorScheme = if (!darkTheme) {
+        val isDefaultBrand = !dynamicColor && customLightPrimary == DefaultThemeColor
+        rawColorScheme.copy(
+            primary = if (isDefaultBrand) DefaultThemeColor else rawColorScheme.primary,
+            onPrimary = if (isDefaultBrand) Color.White else rawColorScheme.onPrimary,
+            primaryContainer = if (isDefaultBrand) LightAccentSoft else rawColorScheme.primaryContainer,
+            onPrimaryContainer = if (isDefaultBrand) LightAccentInk else rawColorScheme.onPrimaryContainer,
+            secondaryContainer = if (isDefaultBrand) LightAccentSoft else rawColorScheme.secondaryContainer,
+            onSecondaryContainer = if (isDefaultBrand) LightAccentInk else rawColorScheme.onSecondaryContainer,
+            background = LightCanvasBackground,
+            onBackground = LightInkPrimary,
+            surface = LightCanvasBackground,
+            onSurface = LightInkPrimary,
+            surfaceVariant = LightSurfaceSubtle,
+            onSurfaceVariant = LightInkSecondary,
+            surfaceContainerLowest = LightCardSurface,
+            surfaceContainerLow = LightCardSurface,
+            surfaceContainer = LightSurfaceSubtle,
+            surfaceContainerHigh = LightSurfaceElevated,
+            surfaceContainerHighest = LightSurfaceHighest,
+            outline = LightOutlineMuted,
+            outlineVariant = LightHairlineBorder
+        )
+    } else {
+        rawColorScheme
+    }
 
     // 应用平台特定的窗口与系统栏外观控制
     SetupPlatformThemeEffects(

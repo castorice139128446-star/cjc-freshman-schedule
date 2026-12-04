@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -48,25 +49,28 @@ fun NextClassBar(
     val presentation = remember(state) { presentNextClass(state) }
 
     Surface(
-        // 与课表网格保持一致：透明背景，直接透出主题色 / 自定义背景图
-        color = Color.Transparent,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.94f),
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
+        shadowElevation = 2.dp,
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(26.dp)
+                    .size(30.dp)
                     .background(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                        RoundedCornerShape(8.dp)
+                        MaterialTheme.colorScheme.primaryContainer,
+                        RoundedCornerShape(10.dp)
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -74,7 +78,7 @@ fun NextClassBar(
                     imageVector = vectorResource(Res.drawable.class_24px),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
 
@@ -83,7 +87,7 @@ fun NextClassBar(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = presentation.title,
-                    fontSize = 13.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -108,7 +112,7 @@ fun NextClassBar(
                             MaterialTheme.colorScheme.primary,
                             RoundedCornerShape(50)
                         )
-                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = trailing,
@@ -121,15 +125,16 @@ fun NextClassBar(
             }
 
             // 当前时间：用于确认倒计时确实在走动
-            Spacer(Modifier.width(7.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = remember(nowMinutes) {
                     val h = (nowMinutes / 60).toString().padStart(2, '0')
                     val m = (nowMinutes % 60).toString().padStart(2, '0')
                     "$h:$m"
                 },
-                fontSize = 10.5.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.outline,
                 maxLines = 1
             )
         }

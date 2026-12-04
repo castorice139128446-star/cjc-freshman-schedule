@@ -61,7 +61,9 @@ fun CourseBlock(
     val fallbackColorAdapted: Color = if (isDarkTheme) style.courseColorMaps.first().dark else style.courseColorMaps.first().light
 
     val currentAlpha = if (isFloating) 0.95f else style.courseBlockAlpha
-    val blockColor = (courseColorAdapted ?: fallbackColorAdapted).copy(alpha = currentAlpha)
+    val baseSurfaceColor = courseColorAdapted ?: fallbackColorAdapted
+    val blockColor = baseSurfaceColor.copy(alpha = currentAlpha)
+    val accentStripeColor = rememberAccentColor(baseSurfaceColor, isDarkTheme)
     val textColor = style.courseTextColor ?: MaterialTheme.colorScheme.onSurface
 
     // 字体大小
@@ -84,18 +86,18 @@ fun CourseBlock(
     }
 
     // 边框样式配置
-    val borderColor = if (isFloating) Color(0xFF2196F3) else MaterialTheme.colorScheme.outline
-    val borderWidth = if (isFloating) 2.dp else 1.dp
+    val borderColor = if (isFloating) MaterialTheme.colorScheme.primary else accentStripeColor.copy(alpha = if (isDarkTheme) 0.35f else 0.24f)
+    val borderWidth = if (isFloating) 2.dp else 0.75.dp
     val borderAlpha = if (isFloating) 1.0f else style.courseBlockAlpha
     val shape = RoundedCornerShape(style.courseBlockCornerRadius)
 
     val borderModifier = when (style.borderType) {
         BorderTypeProto.BORDER_TYPE_SOLID -> {
-            Modifier.border(borderWidth, borderColor.copy(alpha = borderAlpha), shape)
+            Modifier.border(if (isFloating) 2.dp else 1.dp, borderColor.copy(alpha = borderAlpha), shape)
         }
         BorderTypeProto.BORDER_TYPE_DASHED -> {
             Modifier.drawBehind {
-                val strokeWidth = borderWidth.toPx()
+                val strokeWidth = (if (isFloating) 2.dp else 1.dp).toPx()
                 val dashPathEffect = PathEffect.dashPathEffect(floatArrayOf(20f, 10f), 0f)
                 drawOutline(
                     outline = shape.createOutline(size, layoutDirection, this),
@@ -105,7 +107,7 @@ fun CourseBlock(
             }
         }
         else -> {
-            if (isFloating) Modifier.border(borderWidth, borderColor, shape) else Modifier
+            Modifier.border(borderWidth, borderColor.copy(alpha = borderAlpha), shape)
         }
     }
 
@@ -127,10 +129,26 @@ fun CourseBlock(
             .then(borderModifier)
             .clip(shape)
             .background(color = blockColor)
+            .drawBehind {
+                // 左侧 3dp 精致色条，让柔和浅色课块依然有清晰的节奏感与区分度
+                val stripeW = 3.dp.toPx()
+                drawRect(
+                    color = accentStripeColor.copy(alpha = if (demoted) 0.45f else 0.88f),
+                    topLeft = Offset.Zero,
+                    size = androidx.compose.ui.geometry.Size(stripeW, size.height)
+                )
+            }
     ) {
         // 课程文字内容容器
         Column(
-            modifier = Modifier.fillMaxSize().padding(style.courseBlockInnerPadding),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = style.courseBlockInnerPadding + 3.dp,
+                    top = style.courseBlockInnerPadding,
+                    end = style.courseBlockInnerPadding,
+                    bottom = style.courseBlockInnerPadding
+                ),
             horizontalAlignment = horizontalAlignment,
             verticalArrangement = verticalArrangement
         ) {
@@ -138,10 +156,10 @@ fun CourseBlock(
                 Text(
                     text = timeTextToShow,
                     fontSize = s10,
-                    color = textColor.copy(alpha = 0.8f),
+                    color = textColor.copy(alpha = 0.68f),
                     fontWeight = FontWeight.SemiBold,
                     textAlign = textAlign,
-                    style = TextStyle(lineHeight = 1.em)
+                    style = TextStyle(lineHeight = 1.05.em)
                 )
             }
 
@@ -152,8 +170,10 @@ fun CourseBlock(
                 color = textColor,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = textAlign,
-                modifier = Modifier.weight(1f, fill = false),
-                style = TextStyle(lineHeight = 1.2.em)
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .weight(1f, fill = false),
+                style = TextStyle(lineHeight = 1.22.em)
             )
 
             // 课表上只显示课程名和地点，不显示任课教师（老师详情点击课程块后可见）
@@ -161,7 +181,7 @@ fun CourseBlock(
             if (!hideTeacherOnGrid && !style.hideTeacher) {
                 val teacher = course.teacher
                 if (teacher.isNotBlank()) {
-                    Text(text = teacher, fontSize = s10, color = textColor, textAlign = textAlign, overflow = TextOverflow.Ellipsis, style = TextStyle(lineHeight = 1.em))
+                    Text(text = teacher, fontSize = s10, color = textColor.copy(alpha = 0.78f), textAlign = textAlign, overflow = TextOverflow.Ellipsis, style = TextStyle(lineHeight = 1.em))
                 }
             }
 
@@ -169,7 +189,14 @@ fun CourseBlock(
                 val position = course.position
                 if (position.isNotBlank()) {
                     val prefix = if (style.removeLocationAt) "" else "@"
-                    Text(text = "$prefix$position", fontSize = s10, color = textColor, textAlign = textAlign, overflow = TextOverflow.Ellipsis, style = TextStyle(lineHeight = 1.em))
+                    Text(
+                        text = "$prefix$position",
+                        fontSize = s10,
+                        color = textColor.copy(alpha = 0.74f),
+                        textAlign = textAlign,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(lineHeight = 1.05.em)
+                    )
                 }
             }
         }
@@ -194,5 +221,27 @@ fun CourseBlock(
                     }
             )
         }
+    }
+}
+
+/** 根据课块底色推导左侧色条与边框的同色系强调色 */
+private fun rememberAccentColor(base: Color, isDark: Boolean): Color {
+    return if (isDark) {
+        Color(
+            red = (base.red + (1f - base.red) * 0.48f).coerceIn(0f, 1f),
+            green = (base.green + (1f - base.green) * 0.48f).coerceIn(0f, 1f),
+            blue = (base.blue + (1f - base.blue) * 0.48f).coerceIn(0f, 1f),
+            alpha = 1f
+        )
+    } else {
+        // 压低亮度并拉大通道差值，让柔和粉彩生成通透鲜明的同色系色条
+        val maxC = maxOf(base.red, base.green, base.blue)
+        val minC = minOf(base.red, base.green, base.blue)
+        val avg = (base.red + base.green + base.blue) / 3f
+        fun boost(c: Float): Float {
+            val saturated = avg + (c - avg) * (if (maxC - minC > 0.04f) 2.6f else 1.2f)
+            return (saturated * 0.72f).coerceIn(0.14f, 0.88f)
+        }
+        Color(red = boost(base.red), green = boost(base.green), blue = boost(base.blue), alpha = 1f)
     }
 }

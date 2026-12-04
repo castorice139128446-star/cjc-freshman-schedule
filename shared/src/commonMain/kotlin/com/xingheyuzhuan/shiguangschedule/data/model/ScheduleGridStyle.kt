@@ -61,33 +61,46 @@ data class ScheduleGridStyle(
 
     companion object {
         // --- 默认常量
-        val DEFAULT_TIME_COLUMN_WIDTH = 40f
-        val DEFAULT_DAY_HEADER_HEIGHT = 45f
-        val DEFAULT_SECTION_HEIGHT = 70f
-        val DEFAULT_BLOCK_CORNER_RADIUS = 4f
-        val DEFAULT_BLOCK_OUTER_PADDING = 1f
-        val DEFAULT_BLOCK_INNER_PADDING = 4f
+        val DEFAULT_TIME_COLUMN_WIDTH = 38f
+        val DEFAULT_DAY_HEADER_HEIGHT = 46f
+        val DEFAULT_SECTION_HEIGHT = 72f
+        val DEFAULT_BLOCK_CORNER_RADIUS = 10f
+        val DEFAULT_BLOCK_OUTER_PADDING = 2f
+        val DEFAULT_BLOCK_INNER_PADDING = 5f
         val DEFAULT_BLOCK_ALPHA = 1f
         val DEFAULT_FONT_SCALE = 1f
 
+        /** 旧版默认高饱和荧光配色（用于识别未自定义的老用户并平滑升级到新版柔和色板） */
+        internal val LEGACY_NEON_COLOR_MAPS = listOf(
+            DualColor(light = Color(0xFFFF66C0), dark = Color(0xFF663300)),
+            DualColor(light = Color(0xFFFF2727), dark = Color(0xFF664D00)),
+            DualColor(light = Color(0xFF4FE6FF), dark = Color(0xFF6B2E14)),
+            DualColor(light = Color(0xFFF2FF0D), dark = Color(0xFF6E3A00)),
+            DualColor(light = Color(0xFF6774FF), dark = Color(0xFF660000)),
+            DualColor(light = Color(0xFFE981FF), dark = Color(0xFF66003A)),
+            DualColor(light = Color(0xFF5EFF92), dark = Color(0xFF4D6600)),
+            DualColor(light = Color(0xFFB3FF0E), dark = Color(0xFF336600)),
+            DualColor(light = Color(0xFFF2C83C), dark = Color(0xFF3A5A20)),
+            DualColor(light = Color(0xFFFFCC99), dark = Color(0xFF663300)),
+        )
+
         /**
-         * 默认配色池。
+         * 默认配色池（晨光莫兰迪柔和色板）。
          *
-         * 共 10 组「浅色 / 深色同色系」配色：浅色给浅色模式，深色给深色模式，
-         * 两者保持同一色系，切换主题时同一门课不会变色。
-         * 顺序即课程 `colorInt` 的索引，调整顺序会改变已有课程的配色，非必要不要重排。
+         * 共 10 组「浅色 / 深色同色系」配色：浅色清透柔和不刺眼，深色沉稳护眼，
+         * 顺序即课程 `colorInt` 的索引，保持 10 组顺序不变以兼容已有课表。
          */
         val DEFAULT_COLOR_MAPS = listOf(
-            DualColor(light = Color(0xFFFF66C0), dark = Color(0xFF663300)), // 亮粉
-            DualColor(light = Color(0xFFFF2727), dark = Color(0xFF664D00)), // 正红
-            DualColor(light = Color(0xFF4FE6FF), dark = Color(0xFF6B2E14)), // 天青
-            DualColor(light = Color(0xFFF2FF0D), dark = Color(0xFF6E3A00)), // 柠檬黄
-            DualColor(light = Color(0xFF6774FF), dark = Color(0xFF660000)), // 蓝紫
-            DualColor(light = Color(0xFFE981FF), dark = Color(0xFF66003A)), // 淡紫
-            DualColor(light = Color(0xFF5EFF92), dark = Color(0xFF4D6600)), // 薄荷绿
-            DualColor(light = Color(0xFFB3FF0E), dark = Color(0xFF336600)), // 黄绿
-            DualColor(light = Color(0xFFF2C83C), dark = Color(0xFF3A5A20)), // 芥末黄
-            DualColor(light = Color(0xFFFFCC99), dark = Color(0xFF663300)), // 橙
+            DualColor(light = Color(0xFFFCE8F0), dark = Color(0xFF4A2233)), // 樱花粉
+            DualColor(light = Color(0xFFFDEAE5), dark = Color(0xFF4D2620)), // 珊瑚橘
+            DualColor(light = Color(0xFFE3F2FD), dark = Color(0xFF1B364D)), // 晴空蓝
+            DualColor(light = Color(0xFFFEF5DA), dark = Color(0xFF4A3B16)), // 暖杏黄
+            DualColor(light = Color(0xFFECEBFF), dark = Color(0xFF2A2852)), // 鸢尾紫
+            DualColor(light = Color(0xFFF4E9FC), dark = Color(0xFF3D2450)), // 丁香紫
+            DualColor(light = Color(0xFFE2F6EC), dark = Color(0xFF1A3E2E)), // 青柠绿
+            DualColor(light = Color(0xFFEEF6DE), dark = Color(0xFF2F3E1A)), // 抹茶绿
+            DualColor(light = Color(0xFFFDF0DF), dark = Color(0xFF4A331C)), // 蜜桃杏
+            DualColor(light = Color(0xFFE1F5F4), dark = Color(0xFF193C3B)), // 海盐青
         )
 
         /**
@@ -145,6 +158,14 @@ fun DualColor.toProto(): DualColorProto {
  */
 fun ScheduleGridStyleProto.toCompose(): ScheduleGridStyle {
     val d = ScheduleGridStyle.DEFAULT
+    val parsedColors = this.course_color_maps.map { it.toCompose() }
+    val usesLegacyDefaultColors = parsedColors.isEmpty() || parsedColors == ScheduleGridStyle.LEGACY_NEON_COLOR_MAPS
+    val resolvedColors = if (usesLegacyDefaultColors) d.courseColorMaps else parsedColors
+    val resolvedCorner = when {
+        this.course_block_corner_radius_dp == null -> d.courseBlockCornerRadiusDp
+        usesLegacyDefaultColors && this.course_block_corner_radius_dp == 4f -> d.courseBlockCornerRadiusDp
+        else -> this.course_block_corner_radius_dp
+    }
 
     return ScheduleGridStyle(
         // Wire 中不使用 hasXXX() 判定，而是直接判定是否为 null 或默认值 (Proto3)
@@ -154,7 +175,7 @@ fun ScheduleGridStyleProto.toCompose(): ScheduleGridStyle {
         sectionHeightDp = this.section_height_dp ?: d.sectionHeightDp,
 
         // 2. 课程块外观
-        courseBlockCornerRadiusDp = this.course_block_corner_radius_dp ?: d.courseBlockCornerRadiusDp,
+        courseBlockCornerRadiusDp = resolvedCorner,
         courseBlockOuterPaddingDp = this.course_block_outer_padding_dp ?: d.courseBlockOuterPaddingDp,
         courseBlockInnerPaddingDp = this.course_block_inner_padding_dp ?: d.courseBlockInnerPaddingDp,
 
@@ -163,7 +184,7 @@ fun ScheduleGridStyleProto.toCompose(): ScheduleGridStyle {
         courseBlockFontScale = this.course_block_font_scale ?: d.courseBlockFontScale,
 
         // 5. 列表转换 (Wire 中 List 不会是 null，为空则是 EmptyList)
-        courseColorMaps = if (this.course_color_maps.isEmpty()) d.courseColorMaps else this.course_color_maps.map { it.toCompose() },
+        courseColorMaps = resolvedColors,
 
         // 6. 开关映射
         hideGridLines = this.hide_grid_lines ?: d.hideGridLines,

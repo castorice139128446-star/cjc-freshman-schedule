@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -204,13 +205,14 @@ fun AdaptiveNavigationScaffold(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (isTransparent) Color.Transparent else NavigationBarDefaults.containerColor,
-                                shadowElevation = 0.dp,
-                                tonalElevation = 3.dp
+                                color = if (isTransparent) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.96f),
+                                border = if (isTransparent) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                shadowElevation = if (isTransparent) 0.dp else 10.dp,
+                                tonalElevation = 0.dp
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     navItems.forEach { item ->

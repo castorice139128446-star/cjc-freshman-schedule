@@ -1,9 +1,16 @@
 package com.xingheyuzhuan.shiguangschedule.ui.schedule
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -282,31 +289,41 @@ fun WeeklyScheduleScreen(
             topBar = {
                 CenterAlignedTopAppBar(
                     title = {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .clickable {
-                                    if (!uiState.isSemesterSet || uiState.semesterStartDate == null) {
-                                        onNavigate(Destination.Settings)
-                                    } else {
-                                        showWeekSelector = true
-                                    }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (composedStyle.backgroundImagePath.isNotEmpty()) {
+                                MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.78f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLowest
+                            },
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+                            shadowElevation = 1.dp,
+                            modifier = Modifier.clickable {
+                                if (!uiState.isSemesterSet || uiState.semesterStartDate == null) {
+                                    onNavigate(Destination.Settings)
+                                } else {
+                                    showWeekSelector = true
                                 }
-                                .padding(vertical = 4.dp)
+                            }
                         ) {
-                            Text(
-                                text = displayTitle,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = customTextColor
-                            )
-                            Icon(
-                                imageVector = vectorResource(Res.drawable.arrow_drop_down_24px),
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .offset(y = (-4).dp),
-                                tint = customSubTextColor
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 6.dp, bottom = 6.dp)
+                            ) {
+                                Text(
+                                    text = displayTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = customTextColor
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = vectorResource(Res.drawable.arrow_drop_down_24px),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = customSubTextColor
+                                )
+                            }
                         }
                     },
                     actions = {
