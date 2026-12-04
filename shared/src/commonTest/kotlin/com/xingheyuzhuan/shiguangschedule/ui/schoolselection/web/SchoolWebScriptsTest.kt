@@ -40,6 +40,20 @@ class SchoolWebScriptsTest {
     }
 
     @Test
+    fun bridgeAllowsTheAdapterCustomPortAndOnlyStandardPortsForOtherSchoolHosts() {
+        val customPortPolicy = assertNotNull(SchoolWebPolicy.fromInitialUrl("https://jwgl.cjc.edu.cn:8443/schedule"))
+        assertEquals(
+            setOf(
+                "https://jwgl.cjc.edu.cn:8443", "https://jwgl.cjc.edu.cn", "http://jwgl.cjc.edu.cn",
+                "https://cjc.edu.cn", "http://cjc.edu.cn", "https://*.cjc.edu.cn", "http://*.cjc.edu.cn"
+            ),
+            customPortPolicy.bridgeOriginRules
+        )
+        assertEquals(8443, customPortPolicy.allowedOrigin("https://jwgl.cjc.edu.cn:8443/schedule")?.port)
+        assertNull(customPortPolicy.allowedOrigin("https://sso.cjc.edu.cn:8443/login"))
+    }
+
+    @Test
     fun httpDisablesSilentSubmissionAndHttpsRespectsTheSetting() {
         val secure = "https://sso.cjc.edu.cn/login"
         assertFalse(policy.allowsAutoSubmit(entry, requested = true))

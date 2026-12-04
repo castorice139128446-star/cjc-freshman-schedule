@@ -74,10 +74,63 @@ object AutoFillScript {
 
                 function visible(el) {
                     if (!el) return false;
-                    if (el.disabled) return false;
+                    if (el.matches(':disabled, [aria-disabled="true"]')) return false;
                     if (el.type === 'hidden') return false;
                     var rect = el.getBoundingClientRect();
-                    return rect.width > 0 && rect.height > 0;
+                    return rect.width > 0 && rect.height > 0 && window.getComputedStyle(el).visibility === 'visible';
+                }
+
+                function buttonLabel(el) {
+                    return (el.innerText || '').trim() || (el.textContent || '').trim() || (el.value || '').trim();
+                }
+
+                function validLoginButton(el) {
+                    if (!visible(el) || /忘[记記]|找回|激活|啟用|免\s*登|扫\s*码|掃\s*碼|forgot|reset\s*password|activat|remember\s*me|qr\s*code/i.test(buttonLabel(el))) return false;
+                    try {
+                        if (el.hasAttribute('formaction')) {
+                            var action = new URL(el.getAttribute('formaction') || window.location.href, document.baseURI);
+                            if (!allowedTarget(action) || action.protocol !== 'https:') return false;
+                        }
+                        if (!el.matches('a')) return true;
+                        var href = (el.getAttribute('href') || '').trim();
+                        if (!href || href === '#' || /^javascript:/i.test(href)) return true;
+                        var target = new URL(href, document.baseURI);
+                        return allowedTarget(target) && target.protocol === 'https:';
+                    } catch (_) {
+                        return false;
+                    }
+                }
+
+                function findByLoginLabel(controls, associated) {
+                    var best = null;
+                    var bestLength = Infinity;
+                    for (var i = 0; i < controls.length; i++) {
+                        var el = controls[i];
+                        if (!associated(el) || !validLoginButton(el)) continue;
+                        var label = buttonLabel(el);
+                        if (/^(?:登\s*[录入錄]|log\s*in|sign\s*in)$/i.test(label)) return el;
+                        if (/登\s*[录入錄]|log\s*in|sign\s*in/i.test(label) && label.length < bestLength) {
+                            best = el;
+                            bestLength = label.length;
+                        }
+                    }
+                    return best;
+                }
+
+                function findLoginButton(form) {
+                    // form.elements omits input[type=image].
+                    var submitters = form.querySelectorAll('button, input[type=submit], input[type=image]');
+                    var submitter = Array.prototype.find.call(submitters, function(el) {
+                        return (el.type === 'submit' || el.type === 'image') && el.form === form && validLoginButton(el);
+                    });
+                    if (submitter) return submitter;
+
+                    var selector = 'button, input[type=button], input[type=submit], a';
+                    return findByLoginLabel(form.querySelectorAll(selector), function(el) {
+                        return el.form === form || el.matches('a');
+                    }) || findByLoginLabel(document.querySelectorAll(selector), function(el) {
+                        return el.form === form || (el.matches('a') && form.id && el.getAttribute('form') === form.id);
+                    });
                 }
 
                 function fire(el) {
@@ -134,20 +187,10 @@ object AutoFillScript {
                         try {
                             if (window.location.protocol !== 'https:' || pw.form !== form ||
                                     !allowedForm(form) || formAction(form).protocol !== 'https:') return;
-                            var btn = Array.prototype.find.call(form.elements, function(el) {
-                                return (el.type === 'submit' || el.type === 'image') && el.form === form && visible(el);
-                            });
-                            if (btn) {
-                                if (btn.hasAttribute('formaction')) {
-                                    var target = new URL(btn.formAction, window.location.href);
-                                    if (!allowedTarget(target) || target.protocol !== 'https:') return;
-                                }
-                                btn.click();
-                                console.log('[劳大课表] 已自动点击登录');
-                            } else {
-                                HTMLFormElement.prototype.submit.call(form);
-                                console.log('[劳大课表] 已自动提交表单');
-                            }
+                            var btn = findLoginButton(form);
+                            if (!btn) return;
+                            btn.click();
+                            console.log('[劳大课表] 已自动点击登录');
                         } catch (e) {
                             console.error('[劳大课表] 自动提交失败:', e);
                         }

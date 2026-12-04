@@ -90,6 +90,8 @@ import shiguangschedule.shared.generated.resources.title_loading
 import shiguangschedule.shared.generated.resources.toast_auto_import_guide
 import shiguangschedule.shared.generated.resources.toast_devtools_enabled_format
 import shiguangschedule.shared.generated.resources.toast_executing_import_script
+import shiguangschedule.shared.generated.resources.toast_import_page_loading
+import shiguangschedule.shared.generated.resources.toast_import_page_untrusted
 import shiguangschedule.shared.generated.resources.toast_import_script_not_found
 import shiguangschedule.shared.generated.resources.toast_load_import_script_failed
 import shiguangschedule.shared.generated.resources.toast_no_script_manual_import
@@ -119,6 +121,8 @@ fun WebViewScreen(
     val toastSwitchedToPhone = stringResource(Res.string.toast_switched_to_phone)
     val toastNoManualImport = stringResource(Res.string.toast_no_script_manual_import)
     val toastExecutingImport = stringResource(Res.string.toast_executing_import_script)
+    val toastImportPageLoading = stringResource(Res.string.toast_import_page_loading)
+    val toastImportPageUntrustedFmt = stringResource(Res.string.toast_import_page_untrusted, "%s")
     // 自动进入首页后，引导用户自己点菜单
     val toastAutoImportGuide = stringResource(Res.string.toast_auto_import_guide)
     val toastImportNotFoundFmt = stringResource(Res.string.toast_import_script_not_found, "%s")
@@ -166,9 +170,14 @@ fun WebViewScreen(
 
     fun executeImport(tableId: String, jsCode: String) {
         val url = webViewController.currentDocumentUrl
+        if (url.isBlank()) {
+            ToastManager.show(toastImportPageLoading)
+            return
+        }
         val origin = schoolPolicy?.allowedOrigin(url)
         if (origin == null) {
-            ToastManager.show("请在教务页面加载完成后执行导入。")
+            val hostAndPort = SchoolWebOrigin.parse(url)?.let { "${it.host}:${it.port}" } ?: "—"
+            ToastManager.show(toastImportPageUntrustedFmt.replace("%s", hostAndPort))
             return
         }
         if (!webViewController.hasSecureImportBridge) {

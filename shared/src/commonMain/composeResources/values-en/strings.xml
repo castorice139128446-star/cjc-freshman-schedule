@@ -409,6 +409,8 @@
     <string name="toast_no_script_manual_import">This adapter has no script, please import manually.</string>
     <string name="dialog_title_select_table_for_import">Select a schedule to import courses</string>
     <string name="toast_executing_import_script">Executing import script...</string>
+    <string name="toast_import_page_loading">Wait until the school page finishes loading to import.</string>
+    <string name="toast_import_page_untrusted">This page is outside the allowed school origins (%1$s).</string>
     <string name="toast_import_script_not_found">Import script file not found: %1$s</string>
     <string name="toast_load_import_script_failed">Failed to load import script: %1$s</string>
     <string name="toast_no_import_script">This adapter has no import script</string>

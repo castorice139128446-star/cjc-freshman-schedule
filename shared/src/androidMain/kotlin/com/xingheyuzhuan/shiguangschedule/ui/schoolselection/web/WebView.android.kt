@@ -31,28 +31,58 @@ actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
     BackHandler(enabled = enabled, onBack = onBack)
 }
 
+internal class AndroidWebDocumentState {
+    private var committedOrigin: SchoolWebOrigin? = null
+    private var awaitingLoadProgress = false
+
+    fun onNavigationStarted() {
+        committedOrigin = null
+        awaitingLoadProgress = true
+    }
+
+    fun onProgressChanged(progress: Int) {
+        if (progress < 100) awaitingLoadProgress = false
+    }
+
+    fun onPageCommitVisible(url: String?, viewUrl: String?) {
+        onPageCommitted(url?.takeIf { it.isNotBlank() } ?: viewUrl)
+    }
+
+    fun onPageFinished(url: String?, viewUrl: String?) {
+        onPageCommitted(viewUrl?.takeIf { it.isNotBlank() } ?: url)
+    }
+
+    private fun onPageCommitted(url: String?) {
+        committedOrigin = SchoolWebOrigin.parse(url)
+    }
+
+    fun currentDocumentUrl(url: String?, progress: Int): String {
+        val origin = SchoolWebOrigin.parse(url) ?: return ""
+        // Immediately after navigation, 100 can still describe the previous page.
+        val ready = origin == committedOrigin ||
+            (committedOrigin == null && !awaitingLoadProgress && progress == 100)
+        return if (ready) url.orEmpty() else ""
+    }
+}
+
 /**
  * Android 端的 WebViewController 实现
  */
 class AndroidWebViewController : WebViewController {
     var webViewInstance: WebView? = null
     var onMainFrameNavigation: (() -> Unit)? = null
-    private var committedOrigin: SchoolWebOrigin? = null
+    internal val documentState = AndroidWebDocumentState()
     override var hasSecureImportBridge: Boolean = false
 
     override val currentUrl: String
         get() = webViewInstance?.url ?: ""
 
     override val currentDocumentUrl: String
-        get() = currentUrl.takeIf { committedOrigin != null && SchoolWebOrigin.parse(it) == committedOrigin }.orEmpty()
+        get() = webViewInstance?.let { documentState.currentDocumentUrl(it.url, it.progress) }.orEmpty()
 
     fun onNavigationStarted() {
-        committedOrigin = null
+        documentState.onNavigationStarted()
         onMainFrameNavigation?.invoke()
-    }
-
-    fun onPageCommitted(url: String?) {
-        committedOrigin = SchoolWebOrigin.parse(url)
     }
 
     override fun reload() {
@@ -93,18 +123,27 @@ class AndroidWebViewController : WebViewController {
             callback?.invoke(null)
             return
         }
-        val origin = bridgeJson.encodeToString(expectedOrigin)
-        evaluate("if (window === window.top && window.location.origin === $origin) {\n$script\n}", callback)
+        evaluate(script, callback, expectedOrigin)
     }
 
-    private fun evaluate(script: String, callback: ((String?) -> Unit)?) {
+    private fun evaluate(script: String, callback: ((String?) -> Unit)?, expectedOrigin: String? = null) {
         val view = webViewInstance
         if (view == null) {
             callback?.invoke(null)
             return
         }
-        view.evaluateJavascript("$JS_BRIDGE_INIT\n$script") { callback?.invoke(it) }
+        view.evaluateJavascript(buildAndroidEvaluationScript(script, expectedOrigin)) { callback?.invoke(it) }
     }
+}
+
+internal fun buildAndroidEvaluationScript(script: String, expectedOrigin: String?): String {
+    val guardedScript = if (expectedOrigin == null) {
+        script
+    } else {
+        val origin = bridgeJson.encodeToString(expectedOrigin)
+        "if (window === window.top && window.location.origin === $origin) {\n$script\n}"
+    }
+    return "$JS_BRIDGE_INIT\n$guardedScript"
 }
 
 @Composable
@@ -220,6 +259,7 @@ actual fun PlatformWebView(
 
                     val baseChromeClient = object : WebChromeClient() {
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                            androidController?.documentState?.onProgressChanged(newProgress)
                             currentOnProgressChange(newProgress / 100f)
                         }
 
@@ -242,12 +282,11 @@ actual fun PlatformWebView(
                         }
 
                         override fun onPageCommitVisible(view: WebView?, url: String?) {
-                            if (SchoolWebOrigin.parse(url) == SchoolWebOrigin.parse(view?.url)) {
-                                androidController?.onPageCommitted(url)
-                            }
+                            androidController?.documentState?.onPageCommitVisible(url, view?.url)
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
+                            androidController?.documentState?.onPageFinished(url, view?.url)
                             currentOnProgressChange(1.0f)
                             view?.evaluateJavascript("document.title") { value ->
                                 val unquoted = value?.trim('"')?.replace("\\\"", "\"")?.trim() ?: ""

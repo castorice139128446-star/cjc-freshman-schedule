@@ -405,6 +405,8 @@
     <string name="toast_no_script_manual_import">該適配器沒有指令碼，請手動匯入。</string>
     <string name="dialog_title_select_table_for_import">選擇一個課表以匯入課程</string>
     <string name="toast_executing_import_script">正在執行匯入指令碼...</string>
+    <string name="toast_import_page_loading">請在教務頁面載入完成後執行匯入。</string>
+    <string name="toast_import_page_untrusted">目前頁面來源不在允許的教務範圍內（%1$s）。</string>
     <string name="toast_import_script_not_found">匯入指令碼檔案不存在: %1$s</string>
     <string name="toast_load_import_script_failed">載入匯入指令碼失敗: %1$s</string>
     <string name="toast_no_import_script">該適配器沒有匯入指令碼</string>
