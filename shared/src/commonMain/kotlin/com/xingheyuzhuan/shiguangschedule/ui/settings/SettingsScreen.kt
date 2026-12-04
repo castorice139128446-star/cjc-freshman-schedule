@@ -2,6 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.ui.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +57,7 @@ import com.xingheyuzhuan.shiguangschedule.Destination
 import com.xingheyuzhuan.shiguangschedule.data.model.AppThemeMode
 import com.xingheyuzhuan.shiguangschedule.ui.components.DatePickerModal
 import com.xingheyuzhuan.shiguangschedule.ui.components.NativeNumberPicker
+import com.xingheyuzhuan.shiguangschedule.ui.theme.LocalIsDarkTheme
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
@@ -419,23 +421,34 @@ fun SettingsScreen(
 
 @Composable
 private fun ImportScheduleHeroCard(onClick: () -> Unit) {
+    val isDark = LocalIsDarkTheme.current
     val primary = MaterialTheme.colorScheme.primary
-    val gradient = Brush.linearGradient(
-        colors = listOf(
-            primary,
-            Color(
-                red = (primary.red * 0.82f).coerceIn(0f, 1f),
-                green = (primary.green * 0.82f).coerceIn(0f, 1f),
-                blue = (primary.blue * 0.96f).coerceIn(0f, 1f),
-                alpha = 1f
+    val gradient = if (isDark) {
+        Brush.linearGradient(
+            colors = listOf(Color(0xFF2855A8), Color(0xFF1A3873))
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                primary,
+                Color(
+                    red = (primary.red * 0.82f).coerceIn(0f, 1f),
+                    green = (primary.green * 0.82f).coerceIn(0f, 1f),
+                    blue = (primary.blue * 0.96f).coerceIn(0f, 1f),
+                    alpha = 1f
+                )
             )
         )
-    )
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(gradient)
+            .then(
+                if (isDark) Modifier.border(1.dp, Color(0xFF477AE0).copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+                else Modifier
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 18.dp)
     ) {
@@ -527,6 +540,17 @@ private fun SettingsActionRow(
     trailingIcon: ImageVector = vectorResource(Res.drawable.chevron_right_24px),
     onClick: () -> Unit
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val resolvedIconBg = if (isDark) iconTint.copy(alpha = 0.18f) else iconBg
+    val resolvedIconTint = if (isDark) {
+        Color(
+            red = (iconTint.red + (1f - iconTint.red) * 0.36f).coerceIn(0f, 1f),
+            green = (iconTint.green + (1f - iconTint.green) * 0.36f).coerceIn(0f, 1f),
+            blue = (iconTint.blue + (1f - iconTint.blue) * 0.36f).coerceIn(0f, 1f),
+            alpha = 1f
+        )
+    } else iconTint
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -537,13 +561,13 @@ private fun SettingsActionRow(
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .background(iconBg, RoundedCornerShape(10.dp)),
+                .background(resolvedIconBg, RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconTint,
+                tint = resolvedIconTint,
                 modifier = Modifier.size(19.dp)
             )
         }
@@ -609,6 +633,17 @@ private fun SettingsSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val resolvedIconBg = if (isDark) iconTint.copy(alpha = 0.18f) else iconBg
+    val resolvedIconTint = if (isDark) {
+        Color(
+            red = (iconTint.red + (1f - iconTint.red) * 0.36f).coerceIn(0f, 1f),
+            green = (iconTint.green + (1f - iconTint.green) * 0.36f).coerceIn(0f, 1f),
+            blue = (iconTint.blue + (1f - iconTint.blue) * 0.36f).coerceIn(0f, 1f),
+            alpha = 1f
+        )
+    } else iconTint
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -619,13 +654,13 @@ private fun SettingsSwitchRow(
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .background(iconBg, RoundedCornerShape(10.dp)),
+                .background(resolvedIconBg, RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconTint,
+                tint = resolvedIconTint,
                 modifier = Modifier.size(19.dp)
             )
         }

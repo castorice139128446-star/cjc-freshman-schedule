@@ -70,7 +70,7 @@ data class ScheduleGridStyle(
         val DEFAULT_BLOCK_ALPHA = 1f
         val DEFAULT_FONT_SCALE = 1f
 
-        /** 旧版默认高饱和荧光配色（用于识别未自定义的老用户并平滑升级到新版柔和色板） */
+        /** 旧版默认高饱和荧光配色（用于识别未自定义的老用户并平滑升级到新版色板） */
         internal val LEGACY_NEON_COLOR_MAPS = listOf(
             DualColor(light = Color(0xFFFF66C0), dark = Color(0xFF663300)),
             DualColor(light = Color(0xFFFF2727), dark = Color(0xFF664D00)),
@@ -84,23 +84,51 @@ data class ScheduleGridStyle(
             DualColor(light = Color(0xFFFFCC99), dark = Color(0xFF663300)),
         )
 
+        /** v9.44 过渡期较淡的莫兰迪色板（覆盖升级到 v10.0.0 时平滑升级到新版糖果/星夜双套色板） */
+        internal val LEGACY_V944_PALE_COLOR_MAPS = listOf(
+            DualColor(light = Color(0xFFFCE8F0), dark = Color(0xFF4A2233)),
+            DualColor(light = Color(0xFFFDEAE5), dark = Color(0xFF4D2620)),
+            DualColor(light = Color(0xFFE3F2FD), dark = Color(0xFF1B364D)),
+            DualColor(light = Color(0xFFFEF5DA), dark = Color(0xFF4A3B16)),
+            DualColor(light = Color(0xFFECEBFF), dark = Color(0xFF2A2852)),
+            DualColor(light = Color(0xFFF4E9FC), dark = Color(0xFF3D2450)),
+            DualColor(light = Color(0xFFE2F6EC), dark = Color(0xFF1A3E2E)),
+            DualColor(light = Color(0xFFEEF6DE), dark = Color(0xFF2F3E1A)),
+            DualColor(light = Color(0xFFFDF0DF), dark = Color(0xFF4A331C)),
+            DualColor(light = Color(0xFFE1F5F4), dark = Color(0xFF193C3B)),
+        )
+
+        /** 过渡期分享码配色（浅色已更新、深色沿用旧值），自动升级为对齐优化后的深色色板 */
+        internal val LEGACY_UNALIGNED_DARK_COLOR_MAPS = listOf(
+            DualColor(light = Color(0xFFFCB9EB), dark = Color(0xFF4A2233)),
+            DualColor(light = Color(0xFFFDFA85), dark = Color(0xFF4D2620)),
+            DualColor(light = Color(0xFFB5DEFD), dark = Color(0xFF1B364D)),
+            DualColor(light = Color(0xFFFE9B9B), dark = Color(0xFF4A3B16)),
+            DualColor(light = Color(0xFFBEBBFF), dark = Color(0xFF2A2852)),
+            DualColor(light = Color(0xFFE4C2FC), dark = Color(0xFF3D2450)),
+            DualColor(light = Color(0xFF66F6AE), dark = Color(0xFF1A3E2E)),
+            DualColor(light = Color(0xFFCEF67E), dark = Color(0xFF2F3E1A)),
+            DualColor(light = Color(0xFFA0FF9B), dark = Color(0xFF4A331C)),
+            DualColor(light = Color(0xFF52F5ED), dark = Color(0xFF193C3B)),
+        )
+
         /**
-         * 默认配色池（晨光莫兰迪柔和色板）。
+         * 默认配色池（v10.0.0 浅色糖果柔彩 + 深色星夜琉璃双套色板）。
          *
-         * 共 10 组「浅色 / 深色同色系」配色：浅色清透柔和不刺眼，深色沉稳护眼，
-         * 顺序即课程 `colorInt` 的索引，保持 10 组顺序不变以兼容已有课表。
+         * - `light`：严格采用用户调校的 10 组明快清爽配色，一眼区分又不刺眼；
+         * - `dark`：切换深色模式时自动启用另一套同色系深沉琉璃色板，与午夜靛蓝画布和谐统一。
          */
         val DEFAULT_COLOR_MAPS = listOf(
-            DualColor(light = Color(0xFFFCE8F0), dark = Color(0xFF4A2233)), // 樱花粉
-            DualColor(light = Color(0xFFFDEAE5), dark = Color(0xFF4D2620)), // 珊瑚橘
-            DualColor(light = Color(0xFFE3F2FD), dark = Color(0xFF1B364D)), // 晴空蓝
-            DualColor(light = Color(0xFFFEF5DA), dark = Color(0xFF4A3B16)), // 暖杏黄
-            DualColor(light = Color(0xFFECEBFF), dark = Color(0xFF2A2852)), // 鸢尾紫
-            DualColor(light = Color(0xFFF4E9FC), dark = Color(0xFF3D2450)), // 丁香紫
-            DualColor(light = Color(0xFFE2F6EC), dark = Color(0xFF1A3E2E)), // 青柠绿
-            DualColor(light = Color(0xFFEEF6DE), dark = Color(0xFF2F3E1A)), // 抹茶绿
-            DualColor(light = Color(0xFFFDF0DF), dark = Color(0xFF4A331C)), // 蜜桃杏
-            DualColor(light = Color(0xFFE1F5F4), dark = Color(0xFF193C3B)), // 海盐青
+            DualColor(light = Color(0xFFFCB9EB), dark = Color(0xFF4B2340)), // 柔粉 / 深玫紫
+            DualColor(light = Color(0xFFFDFA85), dark = Color(0xFF4A411B)), // 鹅黄 / 深琥珀
+            DualColor(light = Color(0xFFB5DEFD), dark = Color(0xFF1B3A57)), // 天蓝 / 深海蓝
+            DualColor(light = Color(0xFFFE9B9B), dark = Color(0xFF54252A)), // 珊瑚粉 / 深绯红
+            DualColor(light = Color(0xFFBEBBFF), dark = Color(0xFF2D2B5E)), // 薰衣草 / 深星云紫
+            DualColor(light = Color(0xFFE4C2FC), dark = Color(0xFF412759)), // 丁香紫 / 深紫罗兰
+            DualColor(light = Color(0xFF66F6AE), dark = Color(0xFF164336)), // 薄荷绿 / 深翡翠
+            DualColor(light = Color(0xFFCEF67E), dark = Color(0xFF2E451E)), // 青苹果 / 深橄榄
+            DualColor(light = Color(0xFFA0FF9B), dark = Color(0xFF1F4728)), // 嫩草绿 / 深森苔
+            DualColor(light = Color(0xFF52F5ED), dark = Color(0xFF154448)), // 冰湖青 / 深碧湖
         )
 
         /**
@@ -159,7 +187,10 @@ fun DualColor.toProto(): DualColorProto {
 fun ScheduleGridStyleProto.toCompose(): ScheduleGridStyle {
     val d = ScheduleGridStyle.DEFAULT
     val parsedColors = this.course_color_maps.map { it.toCompose() }
-    val usesLegacyDefaultColors = parsedColors.isEmpty() || parsedColors == ScheduleGridStyle.LEGACY_NEON_COLOR_MAPS
+    val usesLegacyDefaultColors = parsedColors.isEmpty() ||
+        parsedColors == ScheduleGridStyle.LEGACY_NEON_COLOR_MAPS ||
+        parsedColors == ScheduleGridStyle.LEGACY_V944_PALE_COLOR_MAPS ||
+        parsedColors == ScheduleGridStyle.LEGACY_UNALIGNED_DARK_COLOR_MAPS
     val resolvedColors = if (usesLegacyDefaultColors) d.courseColorMaps else parsedColors
     val resolvedCorner = when {
         this.course_block_corner_radius_dp == null -> d.courseBlockCornerRadiusDp

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -234,70 +235,70 @@ fun DayHeader(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
-                            .background(if (isToday) MaterialTheme.colorScheme.primary.copy(0.12f) else Color.Transparent),
+                            .fillMaxHeight(),
                         contentAlignment = Alignment.Center
                     ) {
-                        // 底部强调条，让「今天」这一列一眼可见
                         if (isToday) {
+                            // 今天：一整块光滑圆润的主色高亮块，居中排布星期与「今天」，避免多层叠加露白缝或截断
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(3.dp)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .padding(vertical = 1.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = day,
-                                fontSize = 14.sp,
-                                fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Bold,
-                                color = if (isToday) MaterialTheme.colorScheme.primary else textColor,
-                                maxLines = 1,
-                                style = TextStyle(
-                                    lineHeight = 16.sp
-                                )
-                            )
-
-                            // 今天：用徽标替换普通日期，突出「就是今天」
-                            if (isToday) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .background(
-                                            MaterialTheme.colorScheme.primary,
-                                            CircleShape
-                                        )
-                                        .padding(horizontal = 7.dp, vertical = 1.dp)
+                                    .fillMaxSize()
+                                    .padding(horizontal = 3.dp, vertical = 3.dp)
+                                    .background(
+                                        color = MaterialTheme.colorScheme.primary,
+                                        shape = RoundedCornerShape(10.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
                                 ) {
                                     Text(
-                                        text = if (dates.size > index) "今天 ${dates[index]}" else "今天",
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        text = day,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onPrimary,
                                         maxLines = 1,
-                                        style = TextStyle(lineHeight = 11.sp)
+                                        style = TextStyle(lineHeight = 15.sp)
+                                    )
+                                    Text(
+                                        text = "今天",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.92f),
+                                        maxLines = 1,
+                                        style = TextStyle(lineHeight = 12.sp)
                                     )
                                 }
-                            } else if (shouldShowDate && dates.size > index) {
-                                Spacer(modifier = Modifier.height(2.dp))
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .padding(vertical = 1.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
                                 Text(
-                                    text = dates[index],
-                                    fontSize = 10.sp,
-                                    color = subTextColor,
+                                    text = day,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textColor,
                                     maxLines = 1,
-                                    style = TextStyle(
-                                        lineHeight = 12.sp
-                                    )
+                                    style = TextStyle(lineHeight = 16.sp)
                                 )
+
+                                if (shouldShowDate && dates.size > index) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = dates[index],
+                                        fontSize = 10.sp,
+                                        color = subTextColor,
+                                        maxLines = 1,
+                                        style = TextStyle(lineHeight = 12.sp)
+                                    )
+                                }
                             }
                         }
                     }

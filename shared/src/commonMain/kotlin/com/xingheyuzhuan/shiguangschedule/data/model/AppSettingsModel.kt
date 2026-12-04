@@ -110,10 +110,10 @@ data class AppSettingsModel(
     /** 应用启动时显示的页面 */
     val startScreen: StartScreen = StartScreen.COURSE_SCHEDULE,
 
-    /** 应用主题模式（默认清爽浅色，可在设置中随时切换深色或跟随系统） */
-    val themeMode: AppThemeMode = AppThemeMode.LIGHT,
+    /** 应用主题模式（默认跟随系统，动态取色默认关闭；系统深色时首次弹窗提示可切为浅色） */
+    val themeMode: AppThemeMode = AppThemeMode.FOLLOW_SYSTEM,
 
-    /** 是否开启动态取色 (Material You)，默认关闭以保持统一浅色视觉 */
+    /** 是否开启动态取色 (Material You)，默认关闭以保持统一浅/深色视觉 */
     val useDynamicColor: Boolean = false,
 
     /** 自定义浅色主题主色 */
@@ -121,6 +121,9 @@ data class AppSettingsModel(
 
     /** 自定义深色主题主色 */
     val customDarkPrimary: Long = DefaultThemeColor.toArgb().toLong(),
+
+    /** 是否已经向深色系统用户提示过「浅色主题效果更佳」（避免重复打扰） */
+    val darkModeLightPromptDismissed: Boolean = false,
 
     /** 开发者功能总开关（默认关闭） */
     val developerModeEnabled: Boolean = false,
@@ -147,9 +150,10 @@ data class AppSettingsModel(
         val KEY_USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         val KEY_CUSTOM_LIGHT_PRIMARY = longPreferencesKey("custom_light_primary")
         val KEY_CUSTOM_DARK_PRIMARY = longPreferencesKey("custom_dark_primary")
+        val KEY_DARK_MODE_LIGHT_PROMPT_DISMISSED = booleanPreferencesKey("dark_mode_light_prompt_dismissed")
         val KEY_DEVELOPER_MODE_ENABLED = booleanPreferencesKey("developer_mode_enabled")
-        /** v9.44 浅色主题升级标记：首次从旧版覆盖安装时平滑升级旧默认灰蓝/跟随系统配置，之后始终尊重用户选择 */
-        val KEY_UI_LIGHT_THEME_MIGRATED_V944 = booleanPreferencesKey("ui_light_theme_migrated_v944")
+        /** v10.0.0 主题升级标记：首次从旧版覆盖安装时平滑关闭默认动态取色并重置为默认跟随系统，之后始终尊重用户选择 */
+        val KEY_UI_THEME_MIGRATED_V10 = booleanPreferencesKey("ui_theme_migrated_v10")
 
         /** 旧版默认主色（#FF3F51B5，兼容有符号与无符号 Long 存储形式） */
         private const val LEGACY_PRIMARY_UNSIGNED = 0xFF3F51B5L
@@ -165,13 +169,15 @@ data class AppSettingsModel(
             val rawLightPrimary = prefs[KEY_CUSTOM_LIGHT_PRIMARY]
             val rawDarkPrimary = prefs[KEY_CUSTOM_DARK_PRIMARY]
 
-            val alreadyMigrated = prefs[KEY_UI_LIGHT_THEME_MIGRATED_V944] == true
+            val alreadyMigrated = prefs[KEY_UI_THEME_MIGRATED_V10] == true
             val isLegacyLightPrimary = rawLightPrimary == null ||
                 rawLightPrimary == LEGACY_PRIMARY_UNSIGNED ||
-                rawLightPrimary == LEGACY_PRIMARY_SIGNED
+                rawLightPrimary == LEGACY_PRIMARY_SIGNED ||
+                rawLightPrimary == d.customLightPrimary
             val isLegacyDarkPrimary = rawDarkPrimary == null ||
                 rawDarkPrimary == LEGACY_PRIMARY_UNSIGNED ||
-                rawDarkPrimary == LEGACY_PRIMARY_SIGNED
+                rawDarkPrimary == LEGACY_PRIMARY_SIGNED ||
+                rawDarkPrimary == d.customDarkPrimary
             val isUntouchedLegacyTheme = !alreadyMigrated &&
                 (rawThemeMode == null || rawThemeMode == AppThemeMode.FOLLOW_SYSTEM) &&
                 (rawUseDynamic == null || rawUseDynamic == true) &&
@@ -197,6 +203,7 @@ data class AppSettingsModel(
                 useDynamicColor = resolvedUseDynamic,
                 customLightPrimary = resolvedLightPrimary,
                 customDarkPrimary = resolvedDarkPrimary,
+                darkModeLightPromptDismissed = prefs[KEY_DARK_MODE_LIGHT_PROMPT_DISMISSED] ?: d.darkModeLightPromptDismissed,
                 developerModeEnabled = prefs[KEY_DEVELOPER_MODE_ENABLED] ?: d.developerModeEnabled,
             )
         }

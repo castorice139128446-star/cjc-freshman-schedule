@@ -63,9 +63,8 @@ fun ShiguangScheduleTheme(
         customDarkPrimary = customDarkPrimary
     )
 
-    // 浅色模式下统一使用「晨光纸感」中性层阶：
-    // 浅瓷灰画布 (#F6F8FC) + 纯白卡片 (#FFFFFF) + 清晰石墨文字 (#0F172A)，
-    // 保留动态取色或用户自定义主色，避免浅色页发灰发闷。
+    // 浅色模式使用「晨光纸感」中性层阶；深色模式自动切换到专属「午夜靛蓝」暗夜层阶，
+    // 让浅色清透、深色深邃不发闷，同时保留动态取色或用户自定义主色。
     val colorScheme = if (!darkTheme) {
         val isDefaultBrand = !dynamicColor && customLightPrimary == DefaultThemeColor
         rawColorScheme.copy(
@@ -90,7 +89,28 @@ fun ShiguangScheduleTheme(
             outlineVariant = LightHairlineBorder
         )
     } else {
-        rawColorScheme
+        val isDefaultBrand = !dynamicColor && customDarkPrimary == DefaultThemeColor
+        rawColorScheme.copy(
+            primary = if (isDefaultBrand) DarkAccentPrimary else rawColorScheme.primary,
+            onPrimary = if (isDefaultBrand) DarkOnAccentPrimary else rawColorScheme.onPrimary,
+            primaryContainer = if (isDefaultBrand) DarkAccentSoft else rawColorScheme.primaryContainer,
+            onPrimaryContainer = if (isDefaultBrand) DarkAccentInk else rawColorScheme.onPrimaryContainer,
+            secondaryContainer = if (isDefaultBrand) DarkAccentSoft else rawColorScheme.secondaryContainer,
+            onSecondaryContainer = if (isDefaultBrand) DarkAccentInk else rawColorScheme.onSecondaryContainer,
+            background = DarkCanvasBackground,
+            onBackground = DarkInkPrimary,
+            surface = DarkCanvasBackground,
+            onSurface = DarkInkPrimary,
+            surfaceVariant = DarkSurfaceSubtle,
+            onSurfaceVariant = DarkInkSecondary,
+            surfaceContainerLowest = DarkCardSurface,
+            surfaceContainerLow = DarkCardSurface,
+            surfaceContainer = DarkSurfaceSubtle,
+            surfaceContainerHigh = DarkSurfaceElevated,
+            surfaceContainerHighest = DarkSurfaceHighest,
+            outline = DarkOutlineMuted,
+            outlineVariant = DarkHairlineBorder
+        )
     }
 
     // 应用平台特定的窗口与系统栏外观控制

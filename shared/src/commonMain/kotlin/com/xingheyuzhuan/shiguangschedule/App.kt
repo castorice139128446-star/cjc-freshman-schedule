@@ -6,9 +6,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -28,6 +33,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.xingheyuzhuan.shiguangschedule.data.api.date.ApiDateImporter
+import com.xingheyuzhuan.shiguangschedule.data.model.AppThemeMode
 import com.xingheyuzhuan.shiguangschedule.data.model.StartScreen
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.CredentialRepository
@@ -293,6 +299,41 @@ fun App() {
                 )
 
                 AppNavigation(startDestination = startDest)
+            }
+
+            // 当系统处于深色模式且应用默认跟随系统时，首次友好询问是否切换为浅色主题
+            val isSystemDark = isSystemInDarkTheme()
+            val shouldSuggestLightMode = isSystemDark &&
+                state.appSettings.themeMode == AppThemeMode.FOLLOW_SYSTEM &&
+                !state.appSettings.darkModeLightPromptDismissed
+            if (shouldSuggestLightMode) {
+                AlertDialog(
+                    onDismissRequest = {
+                        viewModel.onDarkModeLightPromptAction(switchToLight = false)
+                    },
+                    title = { Text("浅色主题效果更佳") },
+                    text = {
+                        Text("检测到你的手机当前为深色模式。本应用在浅色主题下的配色与层次更清透舒适，是否切换为默认浅色模式？（随时可在「设置 → 主题模式」中改回）")
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                viewModel.onDarkModeLightPromptAction(switchToLight = true)
+                            }
+                        ) {
+                            Text("切换为浅色")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                viewModel.onDarkModeLightPromptAction(switchToLight = false)
+                            }
+                        ) {
+                            Text("继续使用深色")
+                        }
+                    }
+                )
             }
         }
     } else {

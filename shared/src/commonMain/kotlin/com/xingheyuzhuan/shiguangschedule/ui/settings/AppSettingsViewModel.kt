@@ -203,6 +203,20 @@ class SettingsViewModel(
     }
 
     /**
+     * 处理「系统默认深色时推荐切换浅色」弹窗的用户选择
+     */
+    fun onDarkModeLightPromptAction(switchToLight: Boolean) {
+        viewModelScope.launch {
+            val currentSettings = uiState.value.appSettings
+            val updatedSettings = currentSettings.copy(
+                themeMode = if (switchToLight) AppThemeMode.LIGHT else currentSettings.themeMode,
+                darkModeLightPromptDismissed = true
+            )
+            appSettingsRepository.insertOrUpdateAppSettings(updatedSettings)
+        }
+    }
+
+    /**
      * 动态取色开关 (Material You)
      */
     fun onUseDynamicColorChanged(enabled: Boolean) {

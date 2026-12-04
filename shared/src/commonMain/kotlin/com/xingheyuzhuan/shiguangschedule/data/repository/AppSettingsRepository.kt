@@ -119,8 +119,9 @@ class AppSettingsRepository(
             prefs[AppSettingsModel.KEY_USE_DYNAMIC_COLOR] = newSettings.useDynamicColor
             prefs[AppSettingsModel.KEY_CUSTOM_LIGHT_PRIMARY] = newSettings.customLightPrimary
             prefs[AppSettingsModel.KEY_CUSTOM_DARK_PRIMARY] = newSettings.customDarkPrimary
+            prefs[AppSettingsModel.KEY_DARK_MODE_LIGHT_PROMPT_DISMISSED] = newSettings.darkModeLightPromptDismissed
             prefs[AppSettingsModel.KEY_DEVELOPER_MODE_ENABLED] = newSettings.developerModeEnabled
-            prefs[AppSettingsModel.KEY_UI_LIGHT_THEME_MIGRATED_V944] = true
+            prefs[AppSettingsModel.KEY_UI_THEME_MIGRATED_V10] = true
         }
     }
 

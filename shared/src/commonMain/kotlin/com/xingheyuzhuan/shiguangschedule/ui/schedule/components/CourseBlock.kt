@@ -227,20 +227,23 @@ fun CourseBlock(
 /** 根据课块底色推导左侧色条与边框的同色系强调色 */
 private fun rememberAccentColor(base: Color, isDark: Boolean): Color {
     return if (isDark) {
-        Color(
-            red = (base.red + (1f - base.red) * 0.48f).coerceIn(0f, 1f),
-            green = (base.green + (1f - base.green) * 0.48f).coerceIn(0f, 1f),
-            blue = (base.blue + (1f - base.blue) * 0.48f).coerceIn(0f, 1f),
-            alpha = 1f
-        )
+        // 深色模式下提亮并放大通道差，让每张暗夜琉璃课块拥有柔和发光的同色系色条
+        val maxC = maxOf(base.red, base.green, base.blue)
+        val minC = minOf(base.red, base.green, base.blue)
+        val avg = (base.red + base.green + base.blue) / 3f
+        fun lift(c: Float): Float {
+            val vivid = avg + (c - avg) * (if (maxC - minC > 0.03f) 2.2f else 1.2f)
+            return (vivid * 1.45f + 0.24f).coerceIn(0.32f, 0.96f)
+        }
+        Color(red = lift(base.red), green = lift(base.green), blue = lift(base.blue), alpha = 1f)
     } else {
-        // 压低亮度并拉大通道差值，让柔和粉彩生成通透鲜明的同色系色条
+        // 压低亮度并适度增强色相，让明快糖果色块生成利落清晰的同色系左侧色条
         val maxC = maxOf(base.red, base.green, base.blue)
         val minC = minOf(base.red, base.green, base.blue)
         val avg = (base.red + base.green + base.blue) / 3f
         fun boost(c: Float): Float {
-            val saturated = avg + (c - avg) * (if (maxC - minC > 0.04f) 2.6f else 1.2f)
-            return (saturated * 0.72f).coerceIn(0.14f, 0.88f)
+            val saturated = avg + (c - avg) * (if (maxC - minC > 0.04f) 1.65f else 1.15f)
+            return (saturated * 0.72f).coerceIn(0.14f, 0.86f)
         }
         Color(red = boost(base.red), green = boost(base.green), blue = boost(base.blue), alpha = 1f)
     }
