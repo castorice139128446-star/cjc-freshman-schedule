@@ -451,6 +451,9 @@
     <string name="toast_no_script_manual_import">该适配器没有脚本，请手动导入。</string>
     <string name="dialog_title_select_table_for_import">选择一个课表以导入课程</string>
     <string name="toast_executing_import_script">正在执行导入脚本...</string>
+    <string name="toast_import_bridge_unavailable">导入桥接未就绪，请刷新教务页面后重试。</string>
+    <string name="toast_import_script_execution_failed">导入脚本启动失败，请刷新教务页面后重试。</string>
+    <string name="toast_import_script_timed_out">导入脚本等待响应超时，请重试。</string>
     <string name="toast_import_page_loading">请在教务页面加载完成后执行导入。</string>
     <string name="toast_import_page_untrusted">当前页面来源不在允许的教务范围内（%1$s）。</string>
     <string name="toast_import_script_not_found">导入脚本文件不存在: %1$s</string>

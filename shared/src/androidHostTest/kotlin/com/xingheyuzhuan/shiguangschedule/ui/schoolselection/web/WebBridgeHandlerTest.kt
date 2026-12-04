@@ -30,6 +30,7 @@ import okio.Path.Companion.toOkioPath
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -131,6 +132,25 @@ class WebBridgeHandlerTest {
             send("notifyTaskCompletion", token, callback = null)
             assertTrue(metadataImports.isEmpty())
             assertEquals(oldData, repository.exportCourseTableToJson(TABLE))
+        }
+    }
+
+    @Test
+    fun closingTablePickerAfterSelectionPreservesTheNewImportSession() = runBlocking {
+        withFixture {
+            val previous = start()
+            val picker = ManualImportPicker { handler.invalidateImport() }
+            picker.open()
+            sendCourses(previous)
+            expectReply(false)
+
+            val selected = start()
+            picker.close()
+            assertFalse(picker.isOpen)
+            send("showAlert", selected, bridgeJson.encodeToString(ShowAlertPayload("导入", "确认后继续")))
+            val confirmation = withTimeout(5000) { events.receive() } as WebUiEvent.ShowAlert
+            confirmation.callback(true)
+            expectReply(true, result = "true")
         }
     }
 

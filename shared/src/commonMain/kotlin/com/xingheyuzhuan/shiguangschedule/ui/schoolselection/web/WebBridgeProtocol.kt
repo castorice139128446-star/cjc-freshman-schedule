@@ -86,33 +86,38 @@ fun buildJsCallbackScript(callbackId: String, isSuccess: Boolean, resultRawJs: S
 
 internal fun buildImportScript(token: String, tableId: String, origin: SchoolWebOrigin, adapter: String): String = """
     (function(page) {
-        if (page !== page.top || page.location.origin !== ${bridgeJson.encodeToString(origin.value)} ||
-                !page._shiguangNativeBridge || !page._shiguangCreateBridge) return false;
-        var bridge = page._shiguangCreateBridge(${bridgeJson.encodeToString(token)});
-        var bindings = {
-            currentTableId: ${bridgeJson.encodeToString(tableId)},
-            shiguangBridge: bridge.sync,
-            shiguangBridgePromise: bridge.promise,
-            AndroidBridge: bridge.sync,
-            AndroidBridgePromise: bridge.promise
-        };
-        // Keep the token attached to this invocation across awaits, even if another import starts.
-        var adapterWindow = new Proxy(bindings, {
-            get: function(target, key) {
-                if (Object.prototype.hasOwnProperty.call(target, key)) return target[key];
-                var value = page[key];
-                return typeof value === 'function' ? value.bind(page) : value;
-            },
-            set: function(target, key, value) {
-                if (Object.prototype.hasOwnProperty.call(target, key)) target[key] = value;
-                else page[key] = value;
-                return true;
-            }
-        });
-        (function(window, shiguangBridge, shiguangBridgePromise, AndroidBridge, AndroidBridgePromise) {
-            $adapter
-        }).call(page, adapterWindow, bridge.sync, bridge.promise, bridge.sync, bridge.promise);
-        return true;
+        if (page !== page.top || page.location.origin !== ${bridgeJson.encodeToString(origin.value)}) return 'page-changed';
+        if (!page._shiguangNativeBridge || typeof page._shiguangNativeBridge.postMessage !== 'function' ||
+                typeof page._shiguangCreateBridge !== 'function') return 'bridge-unavailable';
+        try {
+            var bridge = page._shiguangCreateBridge(${bridgeJson.encodeToString(token)});
+            var bindings = {
+                currentTableId: ${bridgeJson.encodeToString(tableId)},
+                shiguangBridge: bridge.sync,
+                shiguangBridgePromise: bridge.promise,
+                AndroidBridge: bridge.sync,
+                AndroidBridgePromise: bridge.promise
+            };
+            // Keep the token attached to this invocation across awaits, even if another import starts.
+            var adapterWindow = new Proxy(bindings, {
+                get: function(target, key) {
+                    if (Object.prototype.hasOwnProperty.call(target, key)) return target[key];
+                    var value = page[key];
+                    return typeof value === 'function' ? value.bind(page) : value;
+                },
+                set: function(target, key, value) {
+                    if (Object.prototype.hasOwnProperty.call(target, key)) target[key] = value;
+                    else page[key] = value;
+                    return true;
+                }
+            });
+            (function(window, shiguangBridge, shiguangBridgePromise, AndroidBridge, AndroidBridgePromise) {
+                $adapter
+            }).call(page, adapterWindow, bridge.sync, bridge.promise, bridge.sync, bridge.promise);
+            return true;
+        } catch (_) {
+            return 'script-error';
+        }
     })(window);
 """.trimIndent()
 

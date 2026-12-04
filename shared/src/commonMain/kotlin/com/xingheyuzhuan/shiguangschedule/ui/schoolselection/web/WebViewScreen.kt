@@ -49,9 +49,11 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.ImportSemesterSetup
 import com.xingheyuzhuan.shiguangschedule.ui.components.CourseTablePickerDialog
 import com.xingheyuzhuan.shiguangschedule.ui.components.ToastManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -90,13 +92,34 @@ import shiguangschedule.shared.generated.resources.title_loading
 import shiguangschedule.shared.generated.resources.toast_auto_import_guide
 import shiguangschedule.shared.generated.resources.toast_devtools_enabled_format
 import shiguangschedule.shared.generated.resources.toast_executing_import_script
+import shiguangschedule.shared.generated.resources.toast_import_bridge_unavailable
 import shiguangschedule.shared.generated.resources.toast_import_page_loading
 import shiguangschedule.shared.generated.resources.toast_import_page_untrusted
+import shiguangschedule.shared.generated.resources.toast_import_script_execution_failed
 import shiguangschedule.shared.generated.resources.toast_import_script_not_found
+import shiguangschedule.shared.generated.resources.toast_import_script_timed_out
 import shiguangschedule.shared.generated.resources.toast_load_import_script_failed
 import shiguangschedule.shared.generated.resources.toast_no_script_manual_import
 import shiguangschedule.shared.generated.resources.toast_switched_to_desktop
 import shiguangschedule.shared.generated.resources.toast_switched_to_phone
+
+internal class ManualImportPicker(private val invalidateImport: () -> Unit) {
+    var isOpen by mutableStateOf(false)
+        private set
+    var wasRequested by mutableStateOf(false)
+        private set
+
+    fun open() {
+        wasRequested = true
+        invalidateImport()
+        isOpen = true
+    }
+
+    // The picker calls this after confirmation as well as on cancellation.
+    fun close() {
+        isOpen = false
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,8 +144,11 @@ fun WebViewScreen(
     val toastSwitchedToPhone = stringResource(Res.string.toast_switched_to_phone)
     val toastNoManualImport = stringResource(Res.string.toast_no_script_manual_import)
     val toastExecutingImport = stringResource(Res.string.toast_executing_import_script)
+    val toastImportBridgeUnavailable = stringResource(Res.string.toast_import_bridge_unavailable)
     val toastImportPageLoading = stringResource(Res.string.toast_import_page_loading)
     val toastImportPageUntrustedFmt = stringResource(Res.string.toast_import_page_untrusted, "%s")
+    val toastImportScriptFailed = stringResource(Res.string.toast_import_script_execution_failed)
+    val toastImportScriptTimedOut = stringResource(Res.string.toast_import_script_timed_out)
     // 自动进入首页后，引导用户自己点菜单
     val toastAutoImportGuide = stringResource(Res.string.toast_auto_import_guide)
     val toastImportNotFoundFmt = stringResource(Res.string.toast_import_script_not_found, "%s")
@@ -141,8 +167,7 @@ fun WebViewScreen(
     var isDesktopMode by remember { mutableStateOf(false) }
     var isEditingUrl by remember { mutableStateOf(startedEmpty) }
     var isDevToolsEnabled by remember { mutableStateOf(false) }
-    var showCourseTablePicker by remember { mutableStateOf(false) }
-    var manualImportRequested by remember { mutableStateOf(false) }
+    var importEvaluationJob by remember { mutableStateOf<Job?>(null) }
 
     val webViewController = rememberWebViewController()
     val schoolPolicy = remember(initialUrl) { SchoolWebPolicy.fromInitialUrl(initialUrl) }
@@ -167,6 +192,7 @@ fun WebViewScreen(
             }
         )
     }
+    val manualImportPicker = remember(bridgeHandler) { ManualImportPicker { bridgeHandler.invalidateImport() } }
 
     fun executeImport(tableId: String, jsCode: String) {
         val url = webViewController.currentDocumentUrl
@@ -185,15 +211,34 @@ fun WebViewScreen(
             return
         }
         val token = bridgeHandler.beginImport(tableId, url) ?: return
-        try {
-            webViewController.evaluateJavascriptForOrigin(origin.value, buildImportScript(token, tableId, origin, jsCode)) { result ->
-                if (result != "true") bridgeHandler.invalidateImport(token)
-            }
-        } catch (e: Exception) {
-            bridgeHandler.invalidateImport(token)
-            throw e
-        }
+        importEvaluationJob?.cancel()
         ToastManager.show(toastExecutingImport)
+        importEvaluationJob = coroutineScope.launch {
+            val script = buildImportScript(token, tableId, origin, jsCode)
+            val result = try {
+                withTimeoutOrNull(5_000) {
+                    suspendCancellableCoroutine<String> { continuation ->
+                        webViewController.evaluateJavascriptForOrigin(origin.value, script) { value ->
+                            continuation.resume(value ?: "null")
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                "null"
+            }
+            if (result == "true") return@launch
+
+            bridgeHandler.invalidateImport(token)
+            val message = when {
+                result == "\"page-changed\"" || schoolPolicy.allowedOrigin(webViewController.currentDocumentUrl) != origin -> toastImportPageLoading
+                result == "\"bridge-unavailable\"" -> toastImportBridgeUnavailable
+                result == null -> toastImportScriptTimedOut
+                else -> toastImportScriptFailed
+            }
+            ToastManager.show(message)
+        }
     }
 
     // 教务登录表单自动填充：
@@ -217,8 +262,8 @@ fun WebViewScreen(
     //
     // 中间的「培养管理 → 我的课表 → 学期理论课表」交由用户点击：
     // 强智各校菜单层级/框架/文字差异太大，自动连点既不可靠又有误点风险。
-    LaunchedEffect(autoImport, assetJsPath, schoolPolicy, manualImportRequested) {
-        if (!autoImport || manualImportRequested || assetJsPath == null || schoolPolicy == null) return@LaunchedEffect
+    LaunchedEffect(autoImport, assetJsPath, schoolPolicy, manualImportPicker.wasRequested) {
+        if (!autoImport || manualImportPicker.wasRequested || assetJsPath == null || schoolPolicy == null) return@LaunchedEffect
 
         val jsFilePath = viewModel.filesDir / "repo" / "schools" / "resources" / assetJsPath
         if (!viewModel.fileSystem.exists(jsFilePath)) return@LaunchedEffect
@@ -482,9 +527,8 @@ fun WebViewScreen(
                         Button(
                             onClick = {
                                 if (assetJsPath != null) {
-                                    manualImportRequested = true
-                                    bridgeHandler.invalidateImport()
-                                    showCourseTablePicker = true
+                                    importEvaluationJob?.cancel()
+                                    manualImportPicker.open()
                                 } else {
                                     ToastManager.show(toastNoManualImport)
                                 }
@@ -524,15 +568,11 @@ fun WebViewScreen(
                 )
             }
 
-            if (showCourseTablePicker && assetJsPath != null) {
+            if (manualImportPicker.isOpen && assetJsPath != null) {
                 CourseTablePickerDialog(
                     title = stringResource(Res.string.dialog_title_select_table_for_import),
-                    onDismissRequest = {
-                        bridgeHandler.invalidateImport()
-                        showCourseTablePicker = false
-                    },
+                    onDismissRequest = manualImportPicker::close,
                     onTableSelected = { selectedTable ->
-                        showCourseTablePicker = false
                         val tableId = selectedTable.id
 
                         try {

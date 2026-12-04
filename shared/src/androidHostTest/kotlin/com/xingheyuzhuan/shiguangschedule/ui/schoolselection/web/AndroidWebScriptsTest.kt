@@ -74,7 +74,20 @@ class AndroidWebScriptsTest {
         )
         assertEquals("""{"result":"null","messages":[]}""", evaluateImport(guardedScript, "https://example.test"))
         assertEquals("""{"result":"null","messages":[]}""", evaluateImport(guardedScript, origin.value, inFrame = true))
-        assertEquals("""{"result":"false","messages":[]}""", evaluateImport(guardedScript, origin.value, hasBridge = false))
+        assertEquals(
+            """{"result":"\"bridge-unavailable\"","messages":[]}""",
+            evaluateImport(guardedScript, origin.value, hasBridge = false)
+        )
+    }
+
+    @Test
+    fun guardedImportReturnsAnExplicitErrorWhenAdapterThrowsOnStartup() {
+        val origin = assertNotNull(policy.allowedOrigin(entry))
+        val importScript = buildImportScript("import-token", "target-table", origin, "throw new Error('adapter failure');")
+        assertEquals(
+            """{"result":"\"script-error\"","messages":[]}""",
+            evaluateImport(buildAndroidEvaluationScript(importScript, origin.value), origin.value)
+        )
     }
 
     private fun assertLoginClick(expected: String, controls: String, url: String = login) {
