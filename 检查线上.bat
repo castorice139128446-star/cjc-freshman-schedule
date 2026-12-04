@@ -23,11 +23,11 @@ if errorlevel 1 (
 echo.
 echo   --- 2) 线上首页是否为新版 ---
 curl -s -k -o "%TEMP%\laoda-index.html" -w "   HTTP %%{http_code}   %%{size_download} 字节\n" "%DOMAIN%/"
-findstr /c:"id=\"particles\"" "%TEMP%\laoda-index.html" >nul 2>nul
+findstr /c:"class=\"bg-wash\"" "%TEMP%\laoda-index.html" >nul 2>nul
 if errorlevel 1 (
-  echo   [!] 首页是【旧版】（没有粒子背景）
+  echo   [!] 首页是【旧版】（非新版浅色主题）
 ) else (
-  echo   [OK] 首页是【新版】（含粒子背景）
+  echo   [OK] 首页是【新版】（晨光浅色主题）
 )
 
 echo.
