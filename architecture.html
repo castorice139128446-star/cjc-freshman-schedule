@@ -3,60 +3,62 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a0c11">
+<meta name="theme-color" content="#f6f8fc">
 <meta name="description" content="牢大课程表 · 系统架构图">
 <title>系统架构 · 牢大课程表</title>
 <link rel="icon" href="icon.webp">
 <style>
   :root{
-    --bg:#0a0c11;
-    --fg:#eef1f6;
-    --muted:#98a2b3;
-    --accent:#f5b942;
-    --accent-soft:rgba(245,185,66,.13);
-    --accent-line:rgba(245,185,66,.28);
-    --line:rgba(255,255,255,.09);
-    --nav-h:56px;
+    --bg:#f6f8fc;
+    --surface:#ffffff;
+    --surface-2:#f1f5fb;
+    --fg:#0f172a;
+    --muted:#64748b;
+    --accent:#2f6fed;
+    --line:#e5ebf4;
+    --nav-h:62px;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{height:100%}
   body{
     margin:0;background:var(--bg);color:var(--fg);
-    font:15px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font:15px/1.6 system-ui,-apple-system,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
     -webkit-font-smoothing:antialiased;
   }
 
-  /* 顶部导航：两个菜单 —— 下载 / 架构 */
   .topnav{
     height:var(--nav-h);
-    background:rgba(10,12,17,.85);
-    backdrop-filter:blur(14px) saturate(140%);
-    -webkit-backdrop-filter:blur(14px) saturate(140%);
-    border-bottom:1px solid var(--line);
+    background:rgba(255,255,255,.86);
+    backdrop-filter:blur(18px) saturate(160%);
+    -webkit-backdrop-filter:blur(18px) saturate(160%);
+    border-bottom:1px solid rgba(15,23,42,.06);
     position:relative;z-index:10;
   }
   .topnav-in{
-    max-width:1180px;margin:0 auto;padding:0 16px;
+    max-width:1180px;margin:0 auto;padding:0 22px;
     height:100%;display:flex;align-items:center;gap:14px;
   }
   .brand{
-    display:flex;align-items:center;gap:9px;flex:none;
-    color:var(--fg);text-decoration:none;font-weight:700;font-size:15px;
+    display:flex;align-items:center;gap:10px;flex:none;
+    color:var(--fg);text-decoration:none;font-weight:750;font-size:16px;
   }
-  .brand img{width:26px;height:26px;border-radius:8px;object-fit:cover;background:#12151b}
-  .tabs{display:flex;gap:4px;margin-left:auto}
+  .brand img{width:30px;height:30px;border-radius:9px;object-fit:cover;box-shadow:0 2px 8px rgba(15,23,42,.12);background:#fff}
+  .tabs{
+    display:flex;align-items:center;gap:4px;margin-left:auto;
+    background:var(--surface-2);padding:4px;border-radius:12px;border:1px solid var(--line);
+  }
   .tab{
-    padding:7px 16px;border-radius:10px;font-size:14px;font-weight:600;
-    color:var(--muted);text-decoration:none;border:1px solid transparent;
-    transition:color .18s, background .18s, border-color .18s;
+    padding:6px 14px;border-radius:8px;font-size:13.5px;font-weight:600;
+    color:var(--muted);text-decoration:none;
+    transition:color .16s, background .16s, box-shadow .16s;
     white-space:nowrap;
   }
-  .tab:hover{color:var(--fg);background:rgba(255,255,255,.06)}
+  .tab:hover{color:var(--fg)}
   .tab.is-active{
-    color:var(--accent);background:var(--accent-soft);border-color:var(--accent-line);
+    color:var(--accent);background:var(--surface);
+    box-shadow:0 1px 4px rgba(15,23,42,.08);
   }
 
-  /* 图放在内嵌页里：保持生成时的完整行为（工具栏、缩放、说明卡片） */
   .stage{
     display:block;width:100%;
     height:calc(100% - var(--nav-h));
@@ -64,10 +66,10 @@
     border:0;background:var(--bg);
   }
 
-  @media (max-width:420px){
+  @media (max-width:480px){
     .brand span{display:none}
-    .tab{padding:7px 13px;font-size:13.5px}
-    .topnav-in{padding:0 12px;gap:8px}
+    .tab{padding:6px 12px;font-size:13px}
+    .topnav-in{padding:0 14px;gap:8px}
   }
 </style>
 </head>
@@ -82,13 +84,14 @@
     <div class="tabs">
       <a class="tab" href="index.html">下载</a>
       <a class="tab is-active" href="architecture.html" aria-current="page">架构</a>
+      <a class="tab" href="https://github.com/castorice139128446-star/cjc-freshman-schedule" target="_blank" rel="noreferrer">GitHub</a>
     </div>
   </div>
 </nav>
 
 <iframe
   class="stage"
-  src="architecture-diagram.html?theme=dark"
+  src="architecture-diagram.html?theme=light"
   title="牢大课程表 系统架构图"
   loading="eager"
   referrerpolicy="no-referrer"></iframe>

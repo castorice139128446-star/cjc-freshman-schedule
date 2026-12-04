@@ -3,369 +3,465 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a0c11">
-<meta name="description" content="牢大课程表 —— 昌吉学院强智教务专用课表，一键导入、节假日淡化、下一节课倒计时。">
-<title>牢大课程表 · 下载</title>
+<meta name="theme-color" content="#f6f8fc">
+<meta name="description" content="牢大课程表 —— 昌吉学院强智教务专用浅色清爽课表，一键导入、错峰作息、节假日淡化、下一节课提醒。">
+<title>牢大课程表 · 昌吉学院校园课表</title>
 <link rel="icon" href="icon.webp">
 <style>
   :root{
-    --bg:#0a0c11;
-    --fg:#eef1f6;
-    --muted:#98a2b3;
-    --muted2:#6f7a8c;
-    --accent:#f5b942;
-    --accent2:#ffd98a;
-    --accent-soft:rgba(245,185,66,.13);
-    --accent-line:rgba(245,185,66,.28);
-    --glass:rgba(22,26,34,.62);
-    --glass-2:rgba(30,35,45,.72);
-    --line:rgba(255,255,255,.09);
-    --line-2:rgba(255,255,255,.14);
-    --radius:18px;
+    --bg:#f6f8fc;
+    --surface:#ffffff;
+    --surface-2:#f1f5fb;
+    --fg:#0f172a;
+    --fg-2:#334155;
+    --muted:#64748b;
+    --muted-2:#94a3b8;
+    --accent:#2f6fed;
+    --accent-hover:#235bd6;
+    --accent-soft:#eef4ff;
+    --accent-line:rgba(47,111,237,.22);
+    --ok:#129a63;
+    --ok-soft:#e8f8f0;
+    --err:#dc2626;
+    --line:#e5ebf4;
+    --line-2:#d7e0ee;
+    --shadow-sm:0 1px 2px rgba(15,23,42,.04), 0 4px 14px -4px rgba(15,23,42,.06);
+    --shadow-md:0 2px 6px rgba(15,23,42,.04), 0 18px 42px -18px rgba(15,23,42,.14);
+    --shadow-lg:0 24px 60px -24px rgba(30,58,138,.22), 0 4px 16px -4px rgba(15,23,42,.06);
+    --radius:22px;
   }
 
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-
-  html{scroll-behavior:smooth}
+  html{scroll-behavior:smooth;overflow-x:clip;max-width:100%}
 
   body{
     margin:0;
     background:var(--bg);
     color:var(--fg);
-    font:16px/1.68 system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
-    padding:0 0 72px;
-    overflow-x:hidden;
+    font:15.5px/1.68 system-ui,-apple-system,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    padding-bottom:84px;
+    overflow-x:clip;
+    max-width:100%;
     -webkit-font-smoothing:antialiased;
   }
 
-  /* ── 顶部导航：两个菜单 —— 下载 / 架构 ───────────────────── */
+  /* ── 浅色柔和氛围底纹 ───────────────────────────── */
+  .bg-wash{
+    position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
+    background:
+      radial-gradient(62vw 48vw at 10% -6%, rgba(47,111,237,.09), transparent 64%),
+      radial-gradient(50vw 42vw at 92% 4%, rgba(251,146,60,.08), transparent 62%),
+      radial-gradient(46vw 38vw at 55% 100%, rgba(16,185,129,.06), transparent 65%);
+  }
+
+  /* ── 顶部磨砂导航 ──────────────────────────────── */
   .topnav{
     position:sticky;top:0;z-index:60;
-    background:rgba(10,12,17,.8);
-    backdrop-filter:blur(14px) saturate(140%);
-    -webkit-backdrop-filter:blur(14px) saturate(140%);
-    border-bottom:1px solid var(--line);
+    background:rgba(255,255,255,.82);
+    backdrop-filter:blur(18px) saturate(160%);
+    -webkit-backdrop-filter:blur(18px) saturate(160%);
+    border-bottom:1px solid rgba(15,23,42,.06);
   }
   .topnav-in{
-    max-width:760px;margin:0 auto;padding:0 20px;
-    height:56px;display:flex;align-items:center;gap:14px;
+    max-width:1020px;margin:0 auto;padding:0 22px;
+    height:62px;display:flex;align-items:center;gap:14px;
   }
-  .topnav .brand{
-    display:flex;align-items:center;gap:9px;flex:none;
-    color:var(--fg);text-decoration:none;font-weight:700;font-size:15px;
+  .brand{
+    display:flex;align-items:center;gap:10px;flex:none;
+    color:var(--fg);text-decoration:none;font-weight:750;font-size:16px;letter-spacing:-.2px;
   }
-  .topnav .brand img{
-    width:26px;height:26px;border-radius:8px;object-fit:cover;background:#12151b;
+  .brand img{
+    width:30px;height:30px;border-radius:9px;object-fit:cover;
+    box-shadow:0 2px 8px rgba(15,23,42,.12);background:#fff;
   }
-  .topnav .tabs{display:flex;gap:4px;margin-left:auto}
-  .topnav .tab{
-    padding:7px 16px;border-radius:10px;font-size:14px;font-weight:600;
-    color:var(--muted);text-decoration:none;border:1px solid transparent;
-    transition:color .18s, background .18s, border-color .18s;
+  .tabs{
+    display:flex;align-items:center;gap:4px;margin-left:auto;
+    background:var(--surface-2);padding:4px;border-radius:12px;
+    border:1px solid var(--line);
+  }
+  .tab{
+    padding:6px 14px;border-radius:8px;font-size:13.5px;font-weight:600;
+    color:var(--muted);text-decoration:none;
+    transition:color .16s, background .16s, box-shadow .16s;
     white-space:nowrap;
   }
-  .topnav .tab:hover{color:var(--fg);background:rgba(255,255,255,.06)}
-  .topnav .tab.is-active{
-    color:var(--accent);background:var(--accent-soft);border-color:var(--accent-line);
+  .tab:hover{color:var(--fg)}
+  .tab.is-active{
+    color:var(--accent);background:var(--surface);
+    box-shadow:0 1px 4px rgba(15,23,42,.08);
   }
 
-  /* ── 背景层：色雾 + 粒子画布 ───────────────────────────── */
-  .bg-fx{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+  /* ── 主容器 ───────────────────────────────────── */
+  .wrap{position:relative;z-index:1;max-width:1020px;margin:0 auto;padding:0 22px}
 
-  /* 柔光色雾，给粒子提供层次感 */
-  .bg-fx::before,
-  .bg-fx::after{
-    content:"";position:absolute;border-radius:50%;filter:blur(90px);opacity:.66;
+  /* ── Hero 双栏区 ──────────────────────────────── */
+  .hero{
+    display:grid;
+    grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);
+    gap:42px;
+    align-items:center;
+    padding:52px 0 42px;
   }
-  .bg-fx::before{
-    width:min(70vw,680px);aspect-ratio:1;
-    background:radial-gradient(circle,rgba(245,185,66,.26),transparent 68%);
-    top:-14vw;left:-10vw;
-    animation:drift1 26s ease-in-out infinite alternate;
-  }
-  .bg-fx::after{
-    width:min(60vw,560px);aspect-ratio:1;
-    background:radial-gradient(circle,rgba(96,140,255,.24),transparent 68%);
-    bottom:-16vw;right:-12vw;
-    animation:drift2 32s ease-in-out infinite alternate;
-  }
-  @keyframes drift1{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(6vw,5vh,0) scale(1.12)}}
-  @keyframes drift2{from{transform:translate3d(0,0,0) scale(1.08)}to{transform:translate3d(-7vw,-4vh,0) scale(.95)}}
+  .hero-copy{animation:rise .55s cubic-bezier(.22,1,.36,1) both}
 
-  #particles{position:absolute;inset:0;width:100%;height:100%;display:block}
-
-  /* ── 内容层 ──────────────────────────────────────────── */
-  .wrap{position:relative;z-index:1;max-width:760px;margin:0 auto;padding:0 20px}
-
-  /* ── Hero ───────────────────────────────────────────── */
-  header{padding:44px 0 30px;text-align:center}
-
-  .avatar-ring{
-    position:relative;display:inline-grid;place-items:center;
-    width:112px;height:112px;
+  .ver-pill{
+    display:inline-flex;align-items:center;gap:8px;
+    padding:6px 14px;border-radius:999px;
+    background:var(--surface);border:1px solid var(--line);
+    box-shadow:var(--shadow-sm);
+    font-size:13px;font-weight:650;color:var(--fg-2);
   }
-  .avatar-ring::before{
-    content:"";position:absolute;inset:-3px;border-radius:30px;
-    background:conic-gradient(from 0deg,var(--accent),transparent 35%,var(--accent2) 55%,transparent 85%,var(--accent));
-    opacity:.75;filter:blur(7px);
-    animation:spin 9s linear infinite;
+  .ver-pill .dot{
+    width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none;
+    box-shadow:0 0 0 0 rgba(18,154,99,.45);
+    animation:pulse 2.4s ease-out infinite;
   }
-  @keyframes spin{to{transform:rotate(360deg)}}
-  .avatar{
-    position:relative;
-    width:106px;height:106px;border-radius:26px;object-fit:cover;
-    background:#12151b;
-    box-shadow:0 18px 44px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.07) inset;
+  @keyframes pulse{
+    0%{box-shadow:0 0 0 0 rgba(18,154,99,.45)}
+    70%{box-shadow:0 0 0 8px rgba(18,154,99,0)}
+    100%{box-shadow:0 0 0 0 rgba(18,154,99,0)}
   }
 
   h1{
-    font-size:clamp(27px,6.4vw,36px);
-    margin:22px 0 8px;letter-spacing:.6px;font-weight:800;
-    background:linear-gradient(100deg,#fff 12%,var(--accent2) 48%,var(--accent) 78%,#fff 100%);
-    background-size:200% auto;
-    -webkit-background-clip:text;background-clip:text;
-    color:transparent;
-    animation:sheen 7s linear infinite;
+    font-size:clamp(32px,5vw,48px);
+    line-height:1.14;letter-spacing:-.8px;font-weight:850;
+    margin:18px 0 14px;color:var(--fg);
   }
-  @keyframes sheen{to{background-position:200% center}}
-
-  .sub{color:var(--muted);font-size:14.5px;margin:0}
-
-  .ver{
-    display:inline-flex;align-items:center;gap:8px;
-    margin-top:18px;padding:6px 15px;border-radius:999px;
-    background:var(--accent-soft);color:var(--accent);font-size:13.5px;font-weight:600;
-    border:1px solid var(--accent-line);
-    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  h1 span{
+    background:linear-gradient(120deg,#2f6fed 0%,#4f46e5 55%,#0ea5e9 100%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
   }
-  .ver .dot{
-    width:7px;height:7px;border-radius:50%;background:var(--accent);flex:none;
-    box-shadow:0 0 0 0 rgba(245,185,66,.6);
-    animation:pulse 2.2s ease-out infinite;
-  }
-  @keyframes pulse{
-    0%{box-shadow:0 0 0 0 rgba(245,185,66,.55)}
-    70%{box-shadow:0 0 0 9px rgba(245,185,66,0)}
-    100%{box-shadow:0 0 0 0 rgba(245,185,66,0)}
+  .hero-desc{
+    color:var(--muted);font-size:16px;line-height:1.72;
+    margin:0 0 22px;max-width:480px;
   }
 
-  /* ── 卡片 ───────────────────────────────────────────── */
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:28px}
+  .chip{
+    display:inline-flex;align-items:center;gap:6px;
+    padding:6px 12px;border-radius:10px;
+    background:var(--surface);border:1px solid var(--line);
+    font-size:13px;font-weight:600;color:var(--fg-2);
+  }
+  .chip i{
+    width:6px;height:6px;border-radius:50%;display:inline-block;
+  }
+
+  .hero-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+  .btn-primary{
+    display:inline-flex;align-items:center;gap:10px;
+    padding:14px 24px;border-radius:14px;border:0;
+    background:linear-gradient(180deg,#3b7cf6 0%,#2662de 100%);
+    color:#fff;text-decoration:none;font-weight:700;font-size:15.5px;
+    box-shadow:0 10px 26px -10px rgba(47,111,237,.65), 0 1px 0 rgba(255,255,255,.22) inset;
+    transition:transform .16s, box-shadow .16s, filter .16s;
+    cursor:pointer;
+  }
+  .btn-primary:hover{
+    transform:translateY(-2px);filter:brightness(1.03);
+    box-shadow:0 16px 32px -12px rgba(47,111,237,.75);
+  }
+  .btn-primary .sub-meta{
+    font-size:12px;font-weight:600;opacity:.88;
+    background:rgba(255,255,255,.18);padding:2px 8px;border-radius:999px;
+  }
+  .btn-ghost{
+    display:inline-flex;align-items:center;gap:6px;
+    padding:13px 18px;border-radius:14px;
+    background:var(--surface);border:1px solid var(--line-2);
+    color:var(--fg-2);text-decoration:none;font-weight:650;font-size:14.5px;
+    box-shadow:var(--shadow-sm);
+    transition:border-color .16s, color .16s, transform .16s;
+  }
+  .btn-ghost:hover{border-color:var(--accent-line);color:var(--accent);transform:translateY(-1px)}
+
+  /* ── 右侧手机课表视觉预览 ───────────────────────── */
+  .hero-visual{
+    display:flex;justify-content:center;
+    animation:rise .65s .08s cubic-bezier(.22,1,.36,1) both;
+  }
+  .phone{
+    width:100%;max-width:344px;
+    background:#ffffff;
+    border-radius:34px;
+    padding:12px;
+    border:1px solid rgba(15,23,42,.08);
+    box-shadow:var(--shadow-lg), 0 0 0 6px rgba(255,255,255,.65);
+    transition:transform .35s cubic-bezier(.22,1,.36,1);
+  }
+  .phone:hover{transform:translateY(-4px)}
+  .phone-screen{
+    background:#f6f8fc;
+    border-radius:24px;
+    padding:14px 11px 12px;
+    border:1px solid #edf1f7;
+  }
+  .phone-top{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:0 4px 10px;
+  }
+  .phone-week{font-weight:800;font-size:15px;color:#0f172a;display:flex;align-items:center;gap:4px}
+  .phone-week small{font-weight:600;font-size:11px;color:#64748b;margin-left:4px}
+  .phone-dots{display:flex;gap:6px}
+  .phone-dots span{
+    width:24px;height:24px;border-radius:8px;background:#fff;border:1px solid #e6ecf5;
+    display:grid;place-items:center;font-size:11px;color:#64748b;
+  }
+
+  .mock-next{
+    display:flex;align-items:center;gap:9px;
+    background:#fff;border:1px solid #e6ecf5;border-radius:14px;
+    padding:8px 10px;margin-bottom:10px;
+    box-shadow:0 2px 8px rgba(15,23,42,.04);
+  }
+  .mock-next-ico{
+    width:26px;height:26px;border-radius:8px;background:#eef4ff;color:#2f6fed;
+    display:grid;place-items:center;font-size:12px;font-weight:800;flex:none;
+  }
+  .mock-next-t{flex:1;min-width:0}
+  .mock-next-t b{display:block;font-size:12px;color:#0f172a;line-height:1.25}
+  .mock-next-t span{display:block;font-size:10.5px;color:#64748b}
+  .mock-pill{
+    font-size:10px;font-weight:750;color:#fff;background:#2f6fed;
+    padding:3px 8px;border-radius:999px;flex:none;
+  }
+
+  .mock-days{
+    display:grid;grid-template-columns:22px repeat(5,1fr);gap:4px;
+    text-align:center;margin-bottom:6px;font-size:10px;color:#64748b;font-weight:650;
+  }
+  .mock-days .is-today{
+    background:#eef4ff;color:#2f6fed;border-radius:7px;padding:1px 0;
+  }
+  .mock-grid{
+    display:grid;grid-template-columns:22px repeat(5,minmax(0,1fr));gap:5px;
+    align-items:stretch;
+  }
+  .mock-sec{
+    display:flex;flex-direction:column;justify-content:space-around;
+    font-size:10px;font-weight:700;color:#94a3b8;text-align:center;
+  }
+  .mock-col{display:flex;flex-direction:column;gap:5px;min-width:0}
+  .blk{
+    border-radius:10px;padding:6px 5px 6px 7px;font-size:9.5px;line-height:1.28;
+    position:relative;overflow:hidden;min-height:58px;
+    display:flex;flex-direction:column;justify-content:space-between;
+    border:1px solid rgba(15,23,42,.05);
+  }
+  .blk::before{
+    content:"";position:absolute;left:0;top:0;bottom:0;width:3px;
+    background:var(--stripe,#2f6fed);
+  }
+  .blk time{font-size:8.5px;font-weight:700;opacity:.72}
+  .blk b{font-weight:750;color:#0f172a;display:block;margin:1px 0}
+  .blk span{font-size:8.5px;color:#475569}
+  .blk.empty{background:transparent;border-color:transparent;min-height:46px}
+  .blk.empty::before{display:none}
+  .c-sky{background:#e3f2fd;--stripe:#2b84d6}
+  .c-rose{background:#fce8f0;--stripe:#d95b8a}
+  .c-mint{background:#e2f6ec;--stripe:#2e9e6b}
+  .c-indigo{background:#ecebff;--stripe:#5e5ce6}
+  .c-amber{background:#fef5da;--stripe:#c98a1a}
+  .c-coral{background:#fdeae5;--stripe:#e06449}
+
+  .mock-nav{
+    margin:11px auto 0;width:198px;
+    background:#fff;border:1px solid #e6ecf5;border-radius:999px;
+    padding:4px;display:grid;grid-template-columns:repeat(3,1fr);
+    box-shadow:0 6px 18px -6px rgba(15,23,42,.12);
+    font-size:10.5px;font-weight:650;color:#64748b;text-align:center;
+  }
+  .mock-nav span{padding:5px 0;border-radius:999px}
+  .mock-nav .active{background:#eef4ff;color:#2f6fed;font-weight:750}
+
+  /* ── 卡片与 Bento 网格 ─────────────────────────── */
+  .section-head{
+    display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+    margin:0 0 16px;
+  }
+  .section-head h2{
+    font-size:18px;font-weight:800;letter-spacing:-.2px;margin:0;color:var(--fg);
+    display:flex;align-items:center;gap:9px;
+  }
+  .section-head h2::before{
+    content:"";width:4px;height:18px;border-radius:4px;background:var(--accent);flex:none;
+  }
+  .section-head .hint{font-size:13px;color:var(--muted)}
+
   .card{
-    position:relative;
-    background:var(--glass);
+    background:var(--surface);
     border:1px solid var(--line);
     border-radius:var(--radius);
-    padding:22px;
+    padding:24px;
     margin:18px 0;
-    backdrop-filter:blur(16px) saturate(140%);
-    -webkit-backdrop-filter:blur(16px) saturate(140%);
-    box-shadow:0 12px 40px rgba(0,0,0,.34);
-    overflow:hidden;
-    animation:rise .6s cubic-bezier(.22,1,.36,1) both;
+    box-shadow:var(--shadow-sm);
+    animation:rise .55s cubic-bezier(.22,1,.36,1) both;
   }
-  /* 顶部高光描边 */
-  .card::before{
-    content:"";position:absolute;top:0;left:12%;right:12%;height:1px;
-    background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent);
-  }
-  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  #changelogCard{animation:none}
+  @keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 
-  .card h2{
-    display:flex;align-items:center;gap:9px;
-    font-size:14px;margin:0 0 16px;color:var(--muted);
-    font-weight:700;letter-spacing:.6px;text-transform:uppercase;
+  .bento{
+    display:grid;grid-template-columns:1.15fr .85fr;gap:18px;
+    margin:18px 0;
   }
-  .card h2::before{
-    content:"";width:3px;height:15px;border-radius:2px;
-    background:linear-gradient(var(--accent),var(--accent2));flex:none;
-  }
+  .bento .card{margin:0}
 
-  /* ── 下载项 ─────────────────────────────────────────── */
+  /* ── 下载列表 ─────────────────────────────────── */
+  .dl-list{display:grid;gap:11px}
   .dl{
     display:flex;align-items:center;gap:15px;
-    padding:16px;border-radius:14px;
-    background:var(--glass-2);
+    padding:16px 18px;border-radius:16px;
+    background:var(--bg);
     border:1px solid var(--line);
-    margin-bottom:11px;
     text-decoration:none;color:inherit;
-    transition:border-color .2s, transform .2s, box-shadow .2s, background .2s;
-    position:relative;overflow:hidden;
+    transition:border-color .18s, transform .18s, box-shadow .18s, background .18s;
   }
-  .dl::after{ /* 悬停时掠过的高光 */
-    content:"";position:absolute;inset:0;
-    background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.09) 50%,transparent 65%);
-    transform:translateX(-110%);
-    transition:transform .65s ease;
+  .dl.is-rec{
+    background:linear-gradient(135deg,#f4f8ff 0%,#ffffff 65%);
+    border-color:var(--accent-line);
   }
   .dl:hover{
-    border-color:var(--accent-line);
+    border-color:var(--accent);
+    background:#fff;
     transform:translateY(-2px);
-    box-shadow:0 14px 34px rgba(0,0,0,.4), 0 0 0 1px rgba(245,185,66,.1);
+    box-shadow:var(--shadow-md);
   }
-  .dl:hover::after{transform:translateX(110%)}
-  .dl:last-child{margin-bottom:0}
-
   .dl .ico{
-    width:42px;height:42px;border-radius:12px;flex:none;
+    width:44px;height:44px;border-radius:13px;flex:none;
     display:grid;place-items:center;
-    background:var(--accent-soft);
-    border:1px solid var(--accent-line);
-    color:var(--accent);font-size:19px;font-weight:700;
+    background:var(--accent-soft);color:var(--accent);
+    font-size:18px;font-weight:800;
   }
+  .dl.is-rec .ico{background:var(--accent);color:#fff}
   .dl .t{flex:1;min-width:0}
-  .dl .n{font-weight:700;font-size:15.5px;display:flex;align-items:center;flex-wrap:wrap;gap:7px}
-  .dl .d{color:var(--muted2);font-size:12.5px;margin-top:3px}
+  .dl .n{font-weight:750;font-size:15.5px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--fg)}
+  .dl .d{color:var(--muted);font-size:13px;margin-top:3px}
   .dl .arrow{
-    color:var(--accent);font-size:20px;flex:none;
-    transition:transform .2s;
+    width:34px;height:34px;border-radius:10px;flex:none;
+    display:grid;place-items:center;
+    background:var(--surface);border:1px solid var(--line);
+    color:var(--accent);font-weight:800;font-size:16px;
+    transition:transform .18s, background .18s, color .18s;
   }
-  .dl:hover .arrow{transform:translateY(3px)}
+  .dl:hover .arrow{background:var(--accent);color:#fff;border-color:var(--accent);transform:translateY(2px)}
 
   .tag{
-    display:inline-block;padding:2px 8px;border-radius:7px;
-    font-size:11px;font-weight:600;letter-spacing:.3px;
-    background:rgba(255,255,255,.07);color:var(--muted);
-    border:1px solid var(--line-2);
+    display:inline-flex;align-items:center;padding:2px 8px;border-radius:7px;
+    font-size:11.5px;font-weight:700;
+    background:var(--surface-2);color:var(--muted);border:1px solid var(--line);
   }
-  .badge-rec{
-    background:rgba(88,201,126,.14);color:#6fdc9b;
-    border-color:rgba(88,201,126,.32);
+  .badge-rec{background:var(--ok-soft);color:var(--ok);border-color:rgba(18,154,99,.24)}
+
+  /* ── 安装步骤 ─────────────────────────────────── */
+  .steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:14px}
+  .steps li{
+    position:relative;padding-left:40px;color:var(--fg-2);font-size:14.5px;
+  }
+  .steps li::before{
+    counter-increment:s;content:counter(s);
+    position:absolute;left:0;top:1px;
+    width:27px;height:27px;border-radius:9px;
+    background:var(--accent-soft);color:var(--accent);
+    font-size:13px;font-weight:800;display:grid;place-items:center;
+  }
+  .steps b{color:var(--fg)}
+
+  /* ── 更新与架构小卡 ─────────────────────────────── */
+  .meta-box{
+    background:var(--bg);border:1px solid var(--line);border-radius:14px;
+    padding:14px 16px;margin-bottom:14px;
+  }
+  .meta-box p{margin:0;color:var(--fg-2);font-size:14px}
+  .meta-box p+p{margin-top:8px}
+  code{
+    background:var(--surface);border:1px solid var(--line-2);
+    border-radius:7px;padding:2px 8px;font-size:12.5px;color:var(--accent);
+    font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+    word-break:break-all;
   }
 
-  /* ── 功能建议（醒目卡片）─────────────────────────────── */
+  /* ── 功能建议箱 ───────────────────────────────── */
   .card.is-ask{
+    background:linear-gradient(180deg,#f5f9ff 0%,#ffffff 45%);
     border-color:var(--accent-line);
-    background:linear-gradient(180deg, rgba(245,185,66,.09), rgba(245,185,66,.03) 42%, var(--glass));
-    box-shadow:0 12px 40px rgba(0,0,0,.34), 0 0 0 1px rgba(245,185,66,.06) inset,
-               0 0 34px -12px rgba(245,185,66,.4);
   }
-  .card.is-ask h2{color:var(--accent)}
-  .card.is-ask h2::before{height:16px}
-
   .ask-field{
     width:100%;display:block;
-    background:rgba(8,10,14,.66);
-    border:1px solid var(--line-2);
-    border-radius:12px;
-    color:var(--fg);
-    font:inherit;font-size:15px;
-    padding:12px 14px;
-    resize:vertical;min-height:88px;
-    transition:border-color .18s, box-shadow .18s;
+    background:var(--surface);
+    border:1.5px solid var(--line-2);
+    border-radius:14px;
+    color:var(--fg);font:inherit;font-size:15px;
+    padding:13px 15px;resize:vertical;min-height:92px;
+    transition:border-color .16s, box-shadow .16s;
   }
-  .ask-field::placeholder{color:var(--muted2)}
+  .ask-field::placeholder{color:var(--muted-2)}
   .ask-field:focus{
-    outline:none;border-color:var(--accent-line);
-    box-shadow:0 0 0 3px rgba(245,185,66,.13);
+    outline:none;border-color:var(--accent);
+    box-shadow:0 0 0 4px rgba(47,111,237,.11);
   }
-
-  .ask-row{
-    display:flex;gap:10px;margin-top:10px;align-items:stretch;flex-wrap:wrap;
-  }
-  .ask-row input{
-    flex:1 1 200px;min-width:0;
-    background:rgba(8,10,14,.66);
-    border:1px solid var(--line-2);border-radius:12px;
-    color:var(--fg);font:inherit;font-size:14px;
-    padding:11px 14px;transition:border-color .18s, box-shadow .18s;
-  }
-  .ask-row input::placeholder{color:var(--muted2)}
-  .ask-row input:focus{
-    outline:none;border-color:var(--accent-line);
-    box-shadow:0 0 0 3px rgba(245,185,66,.13);
-  }
+  .ask-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;flex-wrap:wrap}
+  .ask-tip{font-size:13px;color:var(--muted);margin:0}
   .ask-row button{
-    flex:1 1 auto;width:100%;
-    padding:12px 26px;border-radius:12px;border:1px solid transparent;
-    background:linear-gradient(180deg,var(--accent2),var(--accent));
-    color:#241a05;font:inherit;font-size:15px;font-weight:800;
-    cursor:pointer;white-space:nowrap;
-    transition:transform .16s, box-shadow .16s, filter .16s;
-    box-shadow:0 8px 22px -8px rgba(245,185,66,.75);
+    padding:11px 24px;border-radius:12px;border:0;
+    background:var(--accent);color:#fff;
+    font:inherit;font-size:14.5px;font-weight:700;cursor:pointer;
+    box-shadow:0 8px 20px -10px rgba(47,111,237,.7);
+    transition:background .16s, transform .16s;
   }
-  .ask-row button:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.05)}
-  .ask-row button:disabled{opacity:.6;cursor:default;filter:grayscale(.25)}
+  .ask-row button:hover:not(:disabled){background:var(--accent-hover);transform:translateY(-1px)}
+  .ask-row button:disabled{opacity:.6;cursor:default}
+  .ask-msg{font-size:13.5px;margin-top:10px;min-height:20px;color:var(--muted)}
+  .ask-msg.is-ok{color:var(--ok);font-weight:600}
+  .ask-msg.is-err{color:var(--err);font-weight:600}
 
-  .ask-msg{
-    font-size:13.5px;margin-top:10px;min-height:19px;
-    color:var(--muted);
-  }
-  .ask-msg.is-ok{color:#6fdc9b}
-  .ask-msg.is-err{color:#ff9b9b}
-
-  .ask-tip{
-    font-size:12.5px;color:var(--muted2);margin-top:8px;
-  }
-
-  /* ── 更新内容 ───────────────────────────────────────── */
+  /* ── 更新日志 ─────────────────────────────────── */
   #changelog{margin:0;padding:0;list-style:none}
   #changelog li{
     position:relative;padding:9px 0 9px 20px;font-size:14.5px;
-    color:var(--muted);border-bottom:1px solid rgba(255,255,255,.05);
+    color:var(--fg-2);border-bottom:1px solid var(--line);
   }
   #changelog li:last-child{border-bottom:0;padding-bottom:0}
   #changelog li::before{
     content:"";position:absolute;left:2px;top:18px;
-    width:6px;height:6px;border-radius:50%;
-    background:var(--accent);opacity:.75;
+    width:6px;height:6px;border-radius:50%;background:var(--accent);
   }
-  #changelog li b, #changelog li strong{color:var(--fg)}
 
-  /* ── 步骤 ───────────────────────────────────────────── */
-  .steps{counter-reset:s;list-style:none;padding:0;margin:0}
-  .steps li{
-    position:relative;padding-left:40px;margin-bottom:15px;
-    color:var(--muted);font-size:14.5px;
-  }
-  .steps li:last-child{margin-bottom:0}
-  .steps li::before{
-    counter-increment:s;content:counter(s);
-    position:absolute;left:0;top:0;
-    width:27px;height:27px;border-radius:9px;
-    background:var(--accent-soft);color:var(--accent);
-    font-size:13px;font-weight:800;display:grid;place-items:center;
-    border:1px solid var(--accent-line);
-  }
-  .steps b{color:var(--fg)}
-
-  /* ── 代码 / 杂项 ────────────────────────────────────── */
-  code{
-    background:rgba(8,10,14,.8);border:1px solid var(--line);
-    border-radius:7px;padding:3px 8px;font-size:13px;color:var(--accent2);
-    font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
-    word-break:break-all;
-  }
-  .muted{color:var(--muted);font-size:13.5px}
+  .muted{color:var(--muted);font-size:14px}
+  .empty{color:var(--muted);font-size:14px;padding:12px 0}
   a{color:var(--accent)}
-  .empty{color:var(--muted);font-size:14px}
 
-  /* ── 页脚 ───────────────────────────────────────────── */
   footer{
-    text-align:center;color:var(--muted2);font-size:12.5px;
-    margin-top:40px;line-height:2;
+    text-align:center;color:var(--muted);font-size:13px;
+    margin-top:44px;line-height:2;
   }
-  footer a{color:var(--muted);text-decoration:none;border-bottom:1px dashed var(--line-2)}
-  footer a:hover{color:var(--accent);border-bottom-color:var(--accent-line)}
+  footer a{color:var(--fg-2);text-decoration:none;border-bottom:1px dashed var(--line-2)}
+  footer a:hover{color:var(--accent);border-bottom-color:var(--accent)}
 
-  /* ── 可访问性：减少动效 ─────────────────────────────── */
   @media (prefers-reduced-motion:reduce){
     *,*::before,*::after{animation:none!important;transition:none!important}
     html{scroll-behavior:auto}
   }
-
-  @media (max-width:420px){
-    .card{padding:18px;border-radius:16px}
-    header{padding:48px 0 24px}
-    .avatar-ring{width:96px;height:96px}
-    .avatar{width:92px;height:92px;border-radius:23px}
+  @media (max-width:860px){
+    .hero{grid-template-columns:minmax(0,1fr);gap:30px;padding:34px 0 24px;text-align:center}
+    .hero-desc{margin-left:auto;margin-right:auto}
+    .chips,.hero-actions{justify-content:center}
+    .bento{grid-template-columns:minmax(0,1fr)}
+  }
+  @media (max-width:480px){
+    .wrap,.topnav-in{padding-left:16px;padding-right:16px}
+    .tab{padding:6px 10px;font-size:13px}
+    .card{padding:18px;border-radius:18px}
+    .btn-primary{width:100%;justify-content:center}
+    .btn-ghost{width:100%;justify-content:center}
     .dl{padding:14px;gap:12px}
-    .dl .ico{width:38px;height:38px;font-size:17px}
+    .dl .ico{width:38px;height:38px;font-size:16px}
   }
 </style>
 </head>
 <body>
 
-<!-- 顶部导航 -->
+<div class="bg-wash" aria-hidden="true"></div>
+
 <nav class="topnav" aria-label="站点导航">
   <div class="topnav-in">
     <a class="brand" href="index.html">
@@ -375,290 +471,181 @@
     <div class="tabs">
       <a class="tab is-active" href="index.html" aria-current="page">下载</a>
       <a class="tab" href="architecture.html">架构</a>
+      <a class="tab" href="https://github.com/castorice139128446-star/cjc-freshman-schedule" target="_blank" rel="noreferrer">GitHub</a>
     </div>
   </div>
 </nav>
 
-<!-- 背景：色雾 + 粒子 -->
-<div class="bg-fx" aria-hidden="true">
-  <canvas id="particles"></canvas>
-</div>
-
 <div class="wrap">
-
-  <header>
-    <div class="avatar-ring">
-      <img class="avatar" src="icon.webp" alt="牢大课程表" onerror="this.style.display='none'">
+  <header class="hero">
+    <div class="hero-copy">
+      <div class="ver-pill" id="verBadge">
+        <span class="dot"></span>
+        <span id="verText">读取版本中…</span>
+      </div>
+      <h1>把校园课表，<br>做得<span>清透顺手</span></h1>
+      <p class="hero-desc">
+        专为昌吉学院定制的安卓课程表。强智教务一键导入，自动区分 A/B 教学楼错峰作息，节假日自动淡化，一眼看清下一节课。
+      </p>
+      <div class="chips">
+        <span class="chip"><i style="background:#2f6fed"></i>一键教务导入</span>
+        <span class="chip"><i style="background:#129a63"></i>A/B 错峰精准时间</span>
+        <span class="chip"><i style="background:#f59e0b"></i>自动恢复点防丢课</span>
+      </div>
+      <div class="hero-actions">
+        <a class="btn-primary" id="heroDlBtn" href="#downloadSection">
+          <span>立即下载安卓版</span>
+          <span class="sub-meta" id="heroDlMeta">arm64-v8a</span>
+        </a>
+        <a class="btn-ghost" href="#downloadSection">全部架构包 ↓</a>
+      </div>
     </div>
-    <h1>牢大课程表</h1>
-    <p class="sub">昌吉学院 · 强智教务专用课表</p>
-    <div class="ver" id="verBadge"><span class="dot"></span><span id="verText">读取版本中…</span></div>
+
+    <div class="hero-visual" aria-hidden="true">
+      <div class="phone">
+        <div class="phone-screen">
+          <div class="phone-top">
+            <div class="phone-week">第 14 周 ▾ <small>12月</small></div>
+            <div class="phone-dots"><span>图</span><span>⇄</span></div>
+          </div>
+
+          <div class="mock-next">
+            <div class="mock-next-ico">课</div>
+            <div class="mock-next-t">
+              <b>下节：高等数学 1</b>
+              <span>10:00-11:40 · 南6116</span>
+            </div>
+            <span class="mock-pill">18分后</span>
+          </div>
+
+          <div class="mock-days">
+            <span></span>
+            <span>一</span>
+            <span class="is-today">二</span>
+            <span>三</span>
+            <span>四</span>
+            <span>五</span>
+          </div>
+
+          <div class="mock-grid">
+            <div class="mock-sec"><span>1</span><span>2</span><span>3</span></div>
+            <div class="mock-col">
+              <div class="blk c-sky"><time>10:00</time><b>思想道德与法治</b><span>@南6203</span></div>
+              <div class="blk empty"></div>
+              <div class="blk c-mint"><time>16:00</time><b>大学英语</b><span>@南5201</span></div>
+            </div>
+            <div class="mock-col">
+              <div class="blk c-indigo"><time>10:00</time><b>高等数学 1</b><span>@南6116</span></div>
+              <div class="blk c-rose"><time>11:30</time><b>大学体育</b><span>@南操场</span></div>
+              <div class="blk c-amber"><time>18:00</time><b>职业规划</b><span>@南7410</span></div>
+            </div>
+            <div class="mock-col">
+              <div class="blk empty"></div>
+              <div class="blk c-coral"><time>12:00</time><b>线性代数</b><span>@南5302</span></div>
+              <div class="blk c-sky"><time>15:30</time><b>无机化学</b><span>@南4304</span></div>
+            </div>
+            <div class="mock-col">
+              <div class="blk c-mint"><time>09:30</time><b>大学体育</b><span>@体育馆</span></div>
+              <div class="blk c-indigo"><time>12:00</time><b>高等数学 1</b><span>@南6116</span></div>
+              <div class="blk empty"></div>
+            </div>
+            <div class="mock-col">
+              <div class="blk c-amber"><time>10:00</time><b>高等数学 1</b><span>@南6116</span></div>
+              <div class="blk c-rose"><time>11:30</time><b>思政实践</b><span>@南1304</span></div>
+              <div class="blk c-mint"><time>16:00</time><b>计算机基础</b><span>@图书馆</span></div>
+            </div>
+          </div>
+
+          <div class="mock-nav">
+            <span>今日</span>
+            <span class="active">课表</span>
+            <span>设置</span>
+          </div>
+        </div>
+      </div>
+    </div>
   </header>
 
-  <!-- 功能建议：放在最上面，一进来就能看到 -->
-  <div class="card is-ask" style="animation-delay:.05s">
-    <h2>想要什么功能？</h2>
+  <section class="card" id="downloadSection">
+    <div class="section-head">
+      <h2>下载安装包</h2>
+      <span class="hint">已装旧版直接覆盖安装，课表不丢失</span>
+    </div>
+    <div class="dl-list" id="downloads"><div class="empty">正在读取 latest.json…</div></div>
+  </section>
+
+  <div class="bento">
+    <section class="card">
+      <div class="section-head">
+        <h2>3 步快速安装</h2>
+      </div>
+      <ol class="steps">
+        <li>优先下载 <b>现代手机（arm64-v8a）</b> 安装包，绝大多数 2017 年后的安卓手机都适用。</li>
+        <li>点开下载好的 APK，按系统提示允许「安装未知来源应用」即可完成安装。</li>
+        <li>若系统提示 <b>应用未安装</b>，换 32 位老机型或模拟器架构包重试；旧版本覆盖安装不会清空课表。</li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>应用内更新与架构</h2>
+      </div>
+      <div class="meta-box">
+        <p>打开 App → <b>「设置」→「关于与更新」→「检查更新」</b>，可直接校检 SHA-256 并升级。</p>
+        <p>更新源：<code id="baseUrl">-</code></p>
+      </div>
+      <a class="dl" href="architecture.html" style="padding:13px 15px">
+        <div class="ico" style="width:38px;height:38px;font-size:16px">◈</div>
+        <div class="t">
+          <div class="n" style="font-size:14.5px">系统架构图 <span class="tag badge-rec">可交互</span></div>
+          <div class="d" style="font-size:12.5px">查看界面层、数据层与教务导入安全边界</div>
+        </div>
+        <div class="arrow">→</div>
+      </a>
+    </section>
+  </div>
+
+  <section class="card is-ask">
+    <div class="section-head">
+      <h2>想要什么新功能？</h2>
+      <span class="hint">直达开发者</span>
+    </div>
     <p class="muted" style="margin:0 0 14px">
-      用着不顺手、缺个功能，或者想适配你们学校的教务系统 —— 直接写在这里，我会看。
+      用着不顺手、发现小毛病，或者希望适配新功能 —— 随时留言，不用注册，一句话也行。
     </p>
     <form id="askForm" autocomplete="off">
       <textarea id="askText" class="ask-field" rows="3" maxlength="1000"
-        placeholder="例如：希望课表能同步到手机日历 / 支持 XX 学校的教务系统 / 想要深色小组件…"></textarea>
+        placeholder="例如：希望课表支持同步手机日历 / 想要更精简的桌面小组件 / 某个页面交互可以更顺手…"></textarea>
       <div class="ask-row">
+        <p class="ask-tip">你的建议会直接送到反馈后台。</p>
         <button id="askBtn" type="submit">提交建议</button>
       </div>
       <div class="ask-msg" id="askMsg" role="status" aria-live="polite"></div>
     </form>
-    <p class="ask-tip">不用注册，一句话也行。</p>
-  </div>
+  </section>
 
-  <div class="card" style="animation-delay:.08s">
-    <h2>下载安装包</h2>
-    <div id="downloads"><div class="empty">正在读取 latest.json…</div></div>
-  </div>
-
-  <div class="card" style="animation-delay:.1s">
-    <h2>安装步骤</h2>
-    <ol class="steps">
-      <li>点上面的按钮下载 APK（建议选 <b>arm64-v8a</b>，绝大多数手机都是这个）。</li>
-      <li>下载完成后点开文件，系统会提示「未知来源应用」，允许后即可安装。</li>
-      <li>若提示 <b>应用未安装</b>，说明选错了 CPU 架构，换另一个安装包重试。</li>
-      <li>已经装过旧版本时，<b>直接覆盖安装即可</b>，课表数据不会丢失。</li>
-    </ol>
-  </div>
-
-  <div class="card" style="animation-delay:.15s">
-    <h2>App 内自动更新</h2>
-    <p class="muted" style="margin:0 0 12px">
-      打开 App →「我的」→「更多」→「检查更新」，即可自动比对版本并下载新版。
-    </p>
-    <p class="muted" style="margin:0">
-      更新源地址：<code id="baseUrl">-</code>
-    </p>
-  </div>
-
-  <div class="card" style="animation-delay:.2s">
-    <h2>项目架构</h2>
-    <p class="muted" style="margin:0 0 14px">
-      一张可交互的架构图，看清这个 App 是怎么搭起来的：界面层、数据层、教务导入链路与凭据安全边界。
-    </p>
-    <a class="dl" href="architecture.html">
-      <div class="ico">◈</div>
-      <div class="t">
-        <div class="n">查看系统架构图<span class="tag badge-rec">可交互</span></div>
-        <div class="d">路径高亮 · 缩放 · 搜索，可导出 PNG / SVG</div>
-      </div>
-      <div class="arrow">→</div>
-    </a>
-  </div>
-
-  <!-- 更新内容：放在最后，避免一进页面就被大段文字占满 -->
-  <div class="card" id="changelogCard" style="display:none;animation-delay:.25s">
-    <h2>更新内容</h2>
+  <section class="card" id="changelogCard" style="display:none">
+    <div class="section-head">
+      <h2>更新内容</h2>
+    </div>
     <ul id="changelog"></ul>
-  </div>
+  </section>
 
   <footer>
-    本站为静态页面，仅提供安装包下载<br>
+    本站仅提供静态安装包下载，不收集个人课表数据<br>
     基于开源项目
     <a href="https://github.com/ShiGuangSchedule/shiguangschedule" target="_blank" rel="noreferrer">拾光课程表</a>
     (Apache-2.0) 二次开发 ·
+    <a href="https://github.com/castorice139128446-star/cjc-freshman-schedule" target="_blank" rel="noreferrer">GitHub 源码</a> ·
     <a href="architecture.html">系统架构图</a>
   </footer>
 </div>
 
 <script>
-/* ══════════════════════════════════════════════════════════
-   背景粒子系统
-   ─ 就近连线形成网状，鼠标靠近时轻微排斥
-   ─ 数量按屏幕面积自适应，DPR 上限 2 保证移动端性能
-   ─ 标签页不可见 / 用户开启「减少动效」时自动停止
-   ══════════════════════════════════════════════════════════ */
-(function () {
-  const canvas = document.getElementById('particles');
-  if (!canvas) return;
-
-  const reduceMotion = window.matchMedia &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  const ctx = canvas.getContext('2d', { alpha: true });
-  if (!ctx) return;
-
-  let W = 0, H = 0, DPR = 1;
-  let particles = [];
-  let rafId = null;
-  let running = false;
-
-  const mouse = { x: -9999, y: -9999, active: false };
-
-  const LINK_DIST = 148;      // 连线最大距离（放大 = 网更密）
-  const MOUSE_DIST = 130;     // 鼠标影响半径
-  const LINK_ALPHA = 0.36;    // 连线基础亮度
-
-  function particleCount() {
-    // 密度调高：原来 /19000、上限 86，现在 /10500、上限 150
-    const byArea = Math.round((W * H) / 10500);
-    return Math.max(48, Math.min(150, byArea));
-  }
-
-  function makeParticle() {
-    return {
-      x: Math.random() * W,
-      y: Math.random() * H,
-      vx: (Math.random() - 0.5) * 0.26,
-      vy: (Math.random() - 0.5) * 0.26,
-      r: Math.random() * 1.7 + 1.1,    // 半径 1.1 ~ 2.8，比原来大
-      a: Math.random() * 0.3 + 0.58,   // 基础透明度 0.58 ~ 0.88，比原来亮
-      tw: Math.random() * Math.PI * 2  // 闪烁相位
-    };
-  }
-
-  function resize() {
-    DPR = Math.min(window.devicePixelRatio || 1, 2);
-    W = canvas.clientWidth || window.innerWidth;
-    H = canvas.clientHeight || window.innerHeight;
-
-    canvas.width = Math.round(W * DPR);
-    canvas.height = Math.round(H * DPR);
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-
-    const n = particleCount();
-    if (particles.length > n) particles.length = n;
-    while (particles.length < n) particles.push(makeParticle());
-  }
-
-  function step() {
-    ctx.clearRect(0, 0, W, H);
-
-    // 移动
-    for (const p of particles) {
-      p.x += p.vx;
-      p.y += p.vy;
-
-      // 边界回弹（留一点余量，避免贴边）
-      if (p.x < -20) { p.x = -20; p.vx = Math.abs(p.vx); }
-      if (p.x > W + 20) { p.x = W + 20; p.vx = -Math.abs(p.vx); }
-      if (p.y < -20) { p.y = -20; p.vy = Math.abs(p.vy); }
-      if (p.y > H + 20) { p.y = H + 20; p.vy = -Math.abs(p.vy); }
-    }
-
-    // 连线
-    ctx.lineWidth = 0.7;
-    for (let i = 0; i < particles.length; i++) {
-      const a = particles[i];
-      for (let j = i + 1; j < particles.length; j++) {
-        const b = particles[j];
-        const dx = a.x - b.x, dy = a.y - b.y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 > LINK_DIST * LINK_DIST) continue;
-
-        const d = Math.sqrt(d2);
-        const alpha = (1 - d / LINK_DIST) * LINK_ALPHA;
-        if (alpha <= 0.006) continue;
-
-        // 靠近鼠标的连线偏暖色，其余偏冷白
-        const near = mouse.active && Math.hypot(a.x - mouse.x, a.y - mouse.y) < MOUSE_DIST;
-        ctx.strokeStyle = near
-          ? 'rgba(255,205,110,' + alpha.toFixed(3) + ')'
-          : 'rgba(200,216,255,' + alpha.toFixed(3) + ')';
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      }
-    }
-
-    // 粒子本体
-    const t = performance.now() / 1000;
-    for (const p of particles) {
-      let alpha = p.a + Math.sin(t * 0.9 + p.tw) * 0.2;
-      if (alpha < 0.14) alpha = 0.14;
-      if (alpha > 1) alpha = 1;
-
-      // 鼠标附近的粒子被「点亮」并轻微推开
-      let px = p.x, py = p.y;
-      if (mouse.active) {
-        const dx = p.x - mouse.x, dy = p.y - mouse.y;
-        const d = Math.hypot(dx, dy);
-        if (d < MOUSE_DIST && d > 0.001) {
-          const push = (1 - d / MOUSE_DIST) * 18;
-          px += (dx / d) * push;
-          py += (dy / d) * push;
-          alpha = Math.min(1, alpha + (1 - d / MOUSE_DIST) * 0.5);
-        }
-      }
-
-      // 给稍大一点的粒子加一圈低透明度光晕：
-      // 只画在 r>1.9 的那部分上（约 1/3），既更亮又不会拖慢帧率
-      if (p.r > 1.9) {
-        ctx.beginPath();
-        ctx.arc(px, py, p.r * 2.6, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255,240,205,' + (alpha * 0.16).toFixed(3) + ')';
-        ctx.fill();
-      }
-
-      ctx.beginPath();
-      ctx.arc(px, py, p.r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,248,228,' + alpha.toFixed(3) + ')';
-      ctx.fill();
-    }
-
-    rafId = requestAnimationFrame(step);
-  }
-
-  function start() {
-    if (running || reduceMotion) return;
-    running = true;
-    rafId = requestAnimationFrame(step);
-  }
-  function stop() {
-    running = false;
-    if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
-  }
-
-  // 鼠标 / 触摸交互
-  window.addEventListener('pointermove', function (e) {
-    mouse.x = e.clientX;
-    mouse.y = e.clientY;
-    mouse.active = true;
-  }, { passive: true });
-
-  window.addEventListener('pointerleave', function () {
-    mouse.active = false;
-    mouse.x = mouse.y = -9999;
-  }, { passive: true });
-
-  // 尺寸变化（节流）
-  let rt = null;
-  window.addEventListener('resize', function () {
-    if (rt) clearTimeout(rt);
-    rt = setTimeout(resize, 160);
-  }, { passive: true });
-
-  // 切到后台时停止，省电
-  document.addEventListener('visibilitychange', function () {
-    if (document.hidden) stop(); else start();
-  });
-
-  resize();
-
-  if (reduceMotion) {
-    // 静态画一帧即可，不做动画
-    step();
-    stop();
-    ctx.clearRect(0, 0, W, H);
-  } else {
-    start();
-  }
-})();
-
-/* ══════════════════════════════════════════════════════════
-   下载列表：读取 latest.json
-   ══════════════════════════════════════════════════════════ */
 const ABI_LABEL = {
-  'arm64-v8a':   { n: '现代手机', d: '绝大多数 2017 年后的安卓手机', rec: true, ico: '↓' },
-  'armeabi-v7a': { n: '老旧设备', d: '32 位老机型备用',              ico: '↓' },
-  'x86_64':      { n: '模拟器',   d: '安卓模拟器 / 特殊设备',         ico: '↓' }
+  'arm64-v8a':   { n: '现代手机（推荐）', d: '绝大多数 2017 年后的安卓手机', rec: true, ico: '↓' },
+  'armeabi-v7a': { n: '老旧设备',         d: '32 位老机型备用',              ico: '↓' },
+  'x86_64':      { n: '模拟器',           d: '安卓模拟器 / x86_64 设备',     ico: '↓' }
 };
 
 function esc(s) {
@@ -674,15 +661,25 @@ fetch('latest.json', { cache: 'no-store' })
   })
   .then(function (data) {
     const ver = String(data.tag_name || '').replace(/^v/i, '').trim();
-
     const verText = document.getElementById('verText');
     if (verText) verText.textContent = ver ? '最新版本 v' + ver : '版本未知';
 
     const box = document.getElementById('downloads');
     const assets = data.assets || [];
     if (!assets.length) {
-      box.innerHTML = '<div class="empty">latest.json 里没有安装包</div>';
+      box.innerHTML = '<div class="empty">latest.json 里暂无安装包</div>';
       return;
+    }
+
+    const recAsset = assets.find(function (a) { return /arm64-v8a/i.test(a.name || ''); }) || assets[0];
+    const heroBtn = document.getElementById('heroDlBtn');
+    const heroMeta = document.getElementById('heroDlMeta');
+    if (heroBtn && recAsset && recAsset.browser_download_url) {
+      heroBtn.href = recAsset.browser_download_url;
+      if (heroMeta) {
+        const mb = recAsset.size ? (recAsset.size / 1024 / 1024).toFixed(2) + ' MB' : 'arm64-v8a';
+        heroMeta.textContent = (ver ? 'v' + ver + ' · ' : '') + mb;
+      }
     }
 
     box.innerHTML = assets.map(function (a) {
@@ -690,9 +687,10 @@ fetch('latest.json', { cache: 'no-store' })
       const abi = m ? m[1] : '';
       const info = ABI_LABEL[abi] || { n: abi || '安装包', d: '', ico: '↓' };
       const size = a.size ? (a.size / 1024 / 1024).toFixed(2) + ' MB' : '';
-      const desc = [info.d, size].filter(Boolean).join(' · ');
+      const sha = a.sha256 ? 'SHA-256 ' + String(a.sha256).slice(0, 8).toUpperCase() : '';
+      const desc = [info.d, size, sha].filter(Boolean).join(' · ');
 
-      return '<a class="dl" href="' + esc(a.browser_download_url) + '">' +
+      return '<a class="dl' + (info.rec ? ' is-rec' : '') + '" href="' + esc(a.browser_download_url) + '">' +
         '<div class="ico">' + esc(info.ico) + '</div>' +
         '<div class="t">' +
           '<div class="n">' + esc(info.n) +
@@ -711,7 +709,6 @@ fetch('latest.json', { cache: 'no-store' })
       base.textContent = '-';
     }
 
-    // 更新内容：逐行渲染，纯文本不解析 HTML
     const body = String(data.body || '').trim();
     if (body) {
       const list = body.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
@@ -729,9 +726,6 @@ fetch('latest.json', { cache: 'no-store' })
       '<br>请确认文件存在且为合法 JSON。</div>';
   });
 
-/* ══════════════════════════════════════════════════════════
-   功能建议：提交到 /api/suggest（EdgeOne 云函数）
-   ══════════════════════════════════════════════════════════ */
 (function () {
   const form = document.getElementById('askForm');
   if (!form) return;
@@ -745,7 +739,6 @@ fetch('latest.json', { cache: 'no-store' })
     msg.textContent = text || '';
   }
 
-  // 边打字边提示还能写多少（超长时才提醒）
   textEl.addEventListener('input', function () {
     const left = 1000 - textEl.value.length;
     if (left <= 100) say(left > 0 ? '' : 'err', left > 0 ? '还能写 ' + left + ' 个字' : '已经到上限了');
@@ -754,9 +747,7 @@ fetch('latest.json', { cache: 'no-store' })
 
   form.addEventListener('submit', function (e) {
     e.preventDefault();
-
     const text = textEl.value.trim();
-
     if (text.length < 2) { say('err', '再多写几个字吧'); textEl.focus(); return; }
 
     btn.disabled = true;
