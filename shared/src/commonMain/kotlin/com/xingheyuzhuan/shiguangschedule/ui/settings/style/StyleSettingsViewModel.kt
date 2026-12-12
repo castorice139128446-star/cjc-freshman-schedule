@@ -4,21 +4,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xingheyuzhuan.shiguangschedule.data.db.main.Course
+import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWeek
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWithWeeks
 import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeSlot
 import com.xingheyuzhuan.shiguangschedule.data.model.DualColor
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.BorderTypeProto
 import com.xingheyuzhuan.shiguangschedule.data.model.ScheduleGridStyle
-import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleModeProto
+import com.xingheyuzhuan.shiguangschedule.data.repository.StaggeredTimeMigrator
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepository
-import com.xingheyuzhuan.shiguangschedule.ui.schedule.MergedCourseBlock
+import com.xingheyuzhuan.shiguangschedule.ui.schedule.CourseLayout
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.WeeklyScheduleUiState
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.ScheduleGridStyleComposed
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.ScheduleGridStyleComposed.Companion.toComposedStyle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -63,14 +67,12 @@ class StyleSettingsViewModel(
             }
 
             combine(configFlow, styleRepository.styleFlow) { config, currentStyle ->
-                val dummyTableId = Uuid.random().toString()
-                val is24HourMode = currentStyle.scheduleMode == ScheduleModeProto.TIME_24H_MODE
                 val todayDate = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
 
                 WeeklyScheduleUiState(
                     style = currentStyle,
-                    currentMergedCourses = createDemoCourses(dummyTableId, is24HourMode),
-                    timeSlots = createDemoTimeSlots(dummyTableId),
+                    currentMergedCourses = demoCourses,
+                    timeSlots = demoSlots,
                     showWeekends = config?.showWeekends ?: true,
                     totalWeeks = 20,
                     isSemesterSet = true,
@@ -85,54 +87,45 @@ class StyleSettingsViewModel(
             initialValue = WeeklyScheduleUiState(showWeekends = true)
         )
 
-    // --- 背景壁纸管理 API (完善的垃圾处理) ---
-
-    /**
-     * 更新或设置壁纸
-     * 优化：直接接收裁切/压缩后的图片字节数组 (ByteArray)，避免在 ViewModel 中处理 UI 层的 ImageBitmap
-     */
     fun saveCroppedWallpaper(imageBytes: ByteArray) = viewModelScope.launch(Dispatchers.IO) {
+        if (imageBytes.isEmpty()) return@launch
+        val newFile = filesDir / "wallpaper_${Uuid.random()}.jpg"
         try {
-            val currentStyle = styleRepository.getStyleOnce()
-            val currentPath = currentStyle.backgroundImagePath ?: ""
-
-            if (currentPath.isNotEmpty()) {
-                val oldPath = currentPath.toPath()
-                if (fileSystem.exists(oldPath)) {
-                    fileSystem.delete(oldPath)
-                }
+            fileSystem.write(newFile, mustCreate = true) { write(imageBytes) }
+            check(fileSystem.metadata(newFile).size == imageBytes.size.toLong())
+            // 提交期间即使离开页面，也要先明确新文件是否已被 DataStore 引用。
+            withContext(NonCancellable) {
+                val oldPath = styleRepository.replaceWallpaper(newFile.toString())
+                deleteOldWallpaper(oldPath)
             }
-
-            val newFileName = "wallpaper_${Uuid.random()}.jpg"
-            val newFile = filesDir / newFileName
-
-            // 直接将字节写入文件
-            fileSystem.write(newFile) {
-                write(imageBytes)
-            }
-
-            styleRepository.setBackgroundImagePath(newFile.toString())
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            e.printStackTrace()
+            deleteOldWallpaper(newFile.toString())
+        }
+    }
+
+    private fun deleteOldWallpaper(path: String?) {
+        if (path.isNullOrBlank()) return
+        try {
+            val old = path.toPath()
+            if (old.parent == filesDir && old.name.startsWith("wallpaper_")) {
+                fileSystem.delete(old)
+            }
+        } catch (e: Exception) {
+            // 清理失败不能回滚已经提交的壁纸。
             e.printStackTrace()
         }
     }
 
-    /**
-     * 彻底移除壁纸
-     * 逻辑：根据数据库记录的路径删除物理文件，然后清空记录。
-     */
-    fun removeWallpaper() = viewModelScope.launch(Dispatchers.IO) {
-        try {
-            val currentStyle = styleRepository.getStyleOnce()
-            val pathStr = currentStyle.backgroundImagePath ?: ""
+    fun removeWallpaper() = clearWallpaper(resetStyle = false)
 
-            if (pathStr.isNotEmpty()) {
-                val path = pathStr.toPath()
-                if (fileSystem.exists(path)) {
-                    fileSystem.delete(path)
-                }
-            }
-            styleRepository.setBackgroundImagePath("")
+    private fun clearWallpaper(resetStyle: Boolean) = viewModelScope.launch(Dispatchers.IO) {
+        try {
+            deleteOldWallpaper(styleRepository.replaceWallpaper("", resetStyle))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -149,12 +142,7 @@ class StyleSettingsViewModel(
     /**
      * 彻底重置所有 (包括壁纸)
      */
-    fun resetEverything() = viewModelScope.launch(Dispatchers.IO) {
-        // 先调用移除壁纸逻辑清理物理文件
-        removeWallpaper()
-        // 再重置数据库所有项
-        styleRepository.resetAllStyleSettings()
-    }
+    fun resetEverything() = clearWallpaper(resetStyle = true)
 
     // --- 尺寸与边距 API ---
     fun updateSectionHeight(height: Float) = viewModelScope.launch { styleRepository.setSectionHeight(height) }
@@ -190,16 +178,6 @@ class StyleSettingsViewModel(
     /** 更新是否隐藏星期栏下的日期 */
     fun updateHideDateUnderDay(hide: Boolean) = viewModelScope.launch {
         styleRepository.setHideDateUnderDay(hide)
-    }
-
-    /** 更新是否在课程块内显示开始时间 */
-    fun updateShowStartTime(show: Boolean) = viewModelScope.launch {
-        styleRepository.setShowStartTime(show)
-    }
-
-    /** 更新课表时间段展示模式（传统节次模式 vs 24小时绝对时间轴模式） */
-    fun updateScheduleMode(mode: ScheduleModeProto) = viewModelScope.launch {
-        styleRepository.setScheduleMode(mode)
     }
 
     /** * 更新课程块字体的缩放比例
@@ -256,176 +234,76 @@ class StyleSettingsViewModel(
      * @param isDark 是否为深色模式下的颜色
      */
     fun updatePrimaryColor(index: Int, color: Color, isDark: Boolean) = viewModelScope.launch {
-        // 1. 获取当前 Repository 中最新的样式快照
-        val currentStyle = styleRepository.getStyleOnce()
-        // 2. 将 Proto 转出的 List 转换为 MutableList 以便修改
-        val updatedMaps = currentStyle.courseColorMaps.toMutableList()
-
-        // 3. 安全检查：如果索引越界（比如初始列表为空），则填充默认值
-        if (index >= updatedMaps.size) {
-            repeat(index - updatedMaps.size + 1) {
-                updatedMaps.add(DualColor(light = Color.Gray, dark = Color.Gray))
+        styleRepository.updateCourseColorMaps { current ->
+            current.mapIndexed { i, pair ->
+                when {
+                    i != index -> pair
+                    isDark -> pair.copy(dark = color)
+                    else -> pair.copy(light = color)
+                }
             }
         }
-
-        // 4. 更新对应索引位置的颜色
-        val oldPair = updatedMaps[index]
-        updatedMaps[index] = if (isDark) {
-            oldPair.copy(dark = color)
-        } else {
-            oldPair.copy(light = color)
-        }
-
-        // 5. 调用 Repository 的 setCourseColorMaps 接口写回 DataStore
-        styleRepository.setCourseColorMaps(updatedMaps)
     }
 
-    /**
-     * 用一份导入的配色方案整体替换当前配色。
-     *
-     * 用于「粘贴同学的配色代码」：把对方导出的那组颜色原样应用过来。
-     */
-    fun applyColorScheme(colors: List<com.xingheyuzhuan.shiguangschedule.data.model.DualColor>) =
-        viewModelScope.launch {
-            if (colors.isEmpty()) return@launch
-            styleRepository.setCourseColorMaps(colors)
-        }
+    fun applyColorScheme(colors: List<DualColor>) = viewModelScope.launch {
+        styleRepository.updateCourseColorMaps { colors }
+    }
 
-    /** 配色池上限，避免无限增加后难以管理 */
-    private val maxColorSlots = 40
-
-    /**
-     * 在配色池末尾增加一个颜色槽位。
-     *
-     * 优先挑选默认配色池里**还没用过**的颜色，都用过了就按默认顺序循环取一个。
-     * 这样「加一个颜色」每次都能得到肉眼可分辨的新颜色。
-     */
     fun appendColorSlot() = viewModelScope.launch {
-        val current = styleRepository.getStyleOnce().courseColorMaps
-        if (current.size >= maxColorSlots) return@launch
-
-        val defaults = ScheduleGridStyle.DEFAULT_COLOR_MAPS
-        if (defaults.isEmpty()) return@launch
-
-        val used = current.toSet()
-        val unused = defaults.firstOrNull { it !in used }
-        val next = unused ?: defaults[current.size % defaults.size]
-
-        styleRepository.setCourseColorMaps(current + next)
-    }
-
-    /** 删除最后一个颜色槽位（至少保留 1 个） */
-    fun removeLastColorSlot() = viewModelScope.launch {
-        val current = styleRepository.getStyleOnce().courseColorMaps
-        if (current.size <= 1) return@launch
-        styleRepository.setCourseColorMaps(current.dropLast(1))
-    }
-
-    private fun createDemoCourses(dummyTableId: String, is24HourMode: Boolean): List<MergedCourseBlock> {
-        return if (is24HourMode) {
-            listOf(
-                // 24小时绝对时间模式：全部是自定义时间（自由时间），需要携带具体的时间字符串
-                createBlock(
-                    tableId = dummyTableId, day = 1, start = 0.0f, end = 1.75f, name = "深夜研讨",
-                    startSection = null, endSection = null,
-                    isCustomTime = true, customStartTime = "00:00", customEndTime = "00:45",
-                    colorInt = 0
-                ),
-                createBlock(
-                    tableId = dummyTableId, day = 2, start = 0.5f, end = 2.0f, name = "凌晨补录",
-                    startSection = null, endSection = null,
-                    isCustomTime = true, customStartTime = "01:00", customEndTime = "02:00",
-                    colorInt = 1
-                )
-            )
-        } else {
-            listOf(
-                // 传统节次模式 1：标准节次课程（对应第1节到第2节），isCustomTime 为 false，不传时间字符串
-                createBlock(
-                    tableId = dummyTableId, day = 1, start = 0f, end = 2f, name = "普通课程展示",
-                    startSection = 1, endSection = 2,
-                    isCustomTime = false, customStartTime = null, customEndTime = null,
-                    colorInt = 0
-                ),
-                // 传统节次模式 2：精准自由时间演示（在传统表格里按绝对时间乱飞的非标准课程），isCustomTime 为 true
-                createBlock(
-                    tableId = dummyTableId, day = 2, start = 0.618f, end = 2.5f, name = "精准渲染演示",
-                    startSection = null, endSection = null,
-                    isCustomTime = true, customStartTime = "09:15", customEndTime = "11:05",
-                    colorInt = 1
-                ),
-                // 传统节次模式 3：冲突课程 A（标准节次课程，对应第1节到第3节）
-                createBlock(
-                    tableId = dummyTableId, day = 3, start = 0f, end = 3f, name = "冲突课程 A",
-                    startSection = 1, endSection = 3,
-                    isCustomTime = false, customStartTime = null, customEndTime = null,
-                    subColumn = 0f, totalColumns = 2f,
-                    colorInt = 2
-                ),
-                // 传统节次模式 4：冲突课程 B（标准节次课程，对应第2节到第3节，非当前周降级显示）
-                createBlock(
-                    tableId = dummyTableId, day = 3, start = 1f, end = 3f, name = "冲突课程 B",
-                    startSection = 2, endSection = 3,
-                    isCustomTime = false, customStartTime = null, customEndTime = null,
-                    subColumn = 1f, totalColumns = 2f,
-                    isNonCurrentWeek = true,
-                    colorInt = 3
-                )
-            )
+        styleRepository.updateCourseColorMaps { current ->
+            if (current.size >= 40) return@updateCourseColorMaps current
+            val defaults = ScheduleGridStyle.DEFAULT_COLOR_MAPS
+            val next = defaults.firstOrNull { it !in current } ?: defaults[current.size % defaults.size]
+            current + next
         }
     }
 
-    private fun createBlock(
-        tableId: String,
-        day: Int,
-        start: Float,
-        end: Float,
-        name: String,
-        startSection: Int?,
-        endSection: Int?,
-        isCustomTime: Boolean,
-        customStartTime: String?,
-        customEndTime: String?,
-        subColumn: Float = 0f,
-        totalColumns: Float = 1f,
-        isNonCurrentWeek: Boolean = false,
-        colorInt: Int
-    ): MergedCourseBlock {
-        val course = Course(
-            id = Uuid.random().toString(),
-            courseTableId = tableId,
-            name = name,
-            teacher = "老师",
-            position = "地点",
-            day = day,
-            startSection = startSection,
-            endSection = endSection,
-            isCustomTime = isCustomTime,
-            customStartTime = customStartTime,
-            customEndTime = customEndTime,
-            colorInt = colorInt,
-            remark = ""
-        )
-
-        return MergedCourseBlock(
-            day = day,
-            startSection = start,
-            endSection = end,
-            courses = listOf(CourseWithWeeks(course, emptyList())),
-            needsProportionalRendering = isCustomTime,
-            isVisualDemoted = isNonCurrentWeek,
-            nonActiveRanges = listOf(subColumn to totalColumns)
-        )
+    fun removeLastColorSlot() = viewModelScope.launch {
+        styleRepository.updateCourseColorMaps { current ->
+            if (current.size > 1) current.dropLast(1) else current
+        }
     }
 
-    private fun createDemoTimeSlots(dummyTableId: String): List<TimeSlot> = listOf(
-        TimeSlot(timeTableId = dummyTableId, number = 1, startTime = "08:20", endTime = "09:05"),
-        TimeSlot(timeTableId = dummyTableId, number = 2, startTime = "09:15", endTime = "10:00"),
-        TimeSlot(timeTableId = dummyTableId, number = 3, startTime = "10:20", endTime = "11:05"),
-        TimeSlot(timeTableId = dummyTableId, number = 4, startTime = "11:15", endTime = "12:00"),
-        TimeSlot(timeTableId = dummyTableId, number = 5, startTime = "14:00", endTime = "14:45"),
-        TimeSlot(timeTableId = dummyTableId, number = 6, startTime = "14:55", endTime = "15:40"),
-        TimeSlot(timeTableId = dummyTableId, number = 7, startTime = "16:00", endTime = "16:45"),
-        TimeSlot(timeTableId = dummyTableId, number = 8, startTime = "16:55", endTime = "17:40")
+    // 与昌吉学院导入规则一致，B 组作息作为底表，按楼宇写入错峰时间。
+    private val demoSlots = (1..5).map { number ->
+        val (start, end) = checkNotNull(StaggeredTimeMigrator.slotOf("B", number))
+        TimeSlot("preview", number, start, end)
+    }
+
+    private val demoCourses = CourseLayout.mergeCourses(
+        listOf(
+            demoCourse(1, 1, "高等数学", "南1304", 0),
+            demoCourse(1, 3, "大学英语", "南6116", 1),
+            demoCourse(2, 2, "线性代数", "南5203", 2),
+            demoCourse(2, 4, "大学体育", "体育馆", 3),
+            demoCourse(3, 1, "大学物理", "南7201", 4),
+            demoCourse(3, 5, "音乐鉴赏", "南2205", 5),
+            demoCourse(4, 2, "程序设计", "南3402", 6),
+            demoCourse(4, 3, "物理实验", "南4102", 7),
+            demoCourse(5, 1, "中国近现代史", "南6203", 8),
+            demoCourse(5, 4, "大学语文", "南2201", 9)
+        ),
+        demoSlots,
+        currentWeek = 1
     )
+
+    private fun demoCourse(day: Int, section: Int, name: String, position: String, color: Int): CourseWithWeeks {
+        val group = StaggeredTimeMigrator.groupOfPosition(position)
+        val (start, end) = checkNotNull(StaggeredTimeMigrator.slotOf(group, section))
+        val course = Course(
+            id = "preview-$day-$section",
+            courseTableId = "preview",
+            name = name,
+            teacher = "张老师",
+            position = position,
+            day = day,
+            startSection = section,
+            endSection = section,
+            isCustomTime = true,
+            customStartTime = start,
+            customEndTime = end,
+            colorInt = color
+        )
+        return CourseWithWeeks(course, listOf(CourseWeek(course.id, 1)))
+    }
 }

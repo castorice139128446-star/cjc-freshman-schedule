@@ -181,22 +181,27 @@ fun DualColor.toProto(): DualColorProto {
     )
 }
 
-/**
- * Protobuf -> ScheduleGridStyle 转换 function
- */
+/** 空色板也用于新装和重置，只有明确存过旧色板才迁移旧圆角。 */
+internal fun ScheduleGridStyleProto.migrateLegacyStyle(): ScheduleGridStyleProto {
+    if (course_color_maps.isEmpty()) return this
+    val colors = course_color_maps.map { it.toCompose() }
+    if (colors != ScheduleGridStyle.LEGACY_NEON_COLOR_MAPS &&
+        colors != ScheduleGridStyle.LEGACY_V944_PALE_COLOR_MAPS &&
+        colors != ScheduleGridStyle.LEGACY_UNALIGNED_DARK_COLOR_MAPS
+    ) return this
+    return copy(
+        course_color_maps = emptyList(),
+        course_block_corner_radius_dp = if (course_block_corner_radius_dp == 4f) {
+            ScheduleGridStyle.DEFAULT_BLOCK_CORNER_RADIUS
+        } else course_block_corner_radius_dp
+    )
+}
+
 fun ScheduleGridStyleProto.toCompose(): ScheduleGridStyle {
     val d = ScheduleGridStyle.DEFAULT
-    val parsedColors = this.course_color_maps.map { it.toCompose() }
-    val usesLegacyDefaultColors = parsedColors.isEmpty() ||
-        parsedColors == ScheduleGridStyle.LEGACY_NEON_COLOR_MAPS ||
-        parsedColors == ScheduleGridStyle.LEGACY_V944_PALE_COLOR_MAPS ||
-        parsedColors == ScheduleGridStyle.LEGACY_UNALIGNED_DARK_COLOR_MAPS
-    val resolvedColors = if (usesLegacyDefaultColors) d.courseColorMaps else parsedColors
-    val resolvedCorner = when {
-        this.course_block_corner_radius_dp == null -> d.courseBlockCornerRadiusDp
-        usesLegacyDefaultColors && this.course_block_corner_radius_dp == 4f -> d.courseBlockCornerRadiusDp
-        else -> this.course_block_corner_radius_dp
-    }
+    val migrated = migrateLegacyStyle()
+    val resolvedColors = migrated.course_color_maps.map { it.toCompose() }.ifEmpty { d.courseColorMaps }
+    val resolvedCorner = migrated.course_block_corner_radius_dp ?: d.courseBlockCornerRadiusDp
 
     return ScheduleGridStyle(
         // Wire 中不使用 hasXXX() 判定，而是直接判定是否为 null 或默认值 (Proto3)

@@ -12,15 +12,19 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.CourseTableRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.TimeScheduleRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.toLocalDateTime
@@ -43,19 +47,29 @@ class TodayScheduleViewModel(
     val gridStyle: StateFlow<ScheduleGridStyle> = styleSettingsRepository.styleFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ScheduleGridStyle())
 
+    private fun localNow(): LocalDateTime = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+
+    val now: StateFlow<LocalDateTime> = flow<LocalDateTime> {
+        while (true) {
+            emit(localNow())
+            delay(20_000L)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), localNow())
+
     @OptIn(ExperimentalCoroutinesApi::class)
-    val uiState: StateFlow<TodayUiState> = appSettingsRepository.getAppSettings()
-        .flatMapLatest { settings ->
+    val uiState: StateFlow<TodayUiState> = combine(
+        appSettingsRepository.getAppSettings(),
+        now.map { it.date }.distinctUntilChanged()
+    ) { settings, date -> settings to date }
+        .flatMapLatest { (settings, today) ->
             val tableId = settings.currentCourseTableId
-            val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
             val todayStr = today.toString()
             val dayOfWeek = today.dayOfWeek.isoDayNumber
 
             combine(
-                appSettingsRepository.calculateCurrentWeekFromDb(),
                 appSettingsRepository.getCourseTableConfigFlow(tableId),
                 timeScheduleRepository.observeEffectiveTimeSlots(tableId, today)
-            ) { weekIndex: Int?, config: CourseTableConfig?, timeSlots: List<TimeSlot> ->
+            ) { config: CourseTableConfig?, timeSlots: List<TimeSlot> ->
 
                 val startDate = config?.semesterStartDate?.let {
                     try { LocalDate.parse(it) } catch (e: Exception) { null }
@@ -63,6 +77,10 @@ class TodayScheduleViewModel(
 
                 val totalWeeks = config?.semesterTotalWeeks ?: DEFAULT_SEMESTER_TOTAL_WEEKS
                 val firstDayOfWeek = config?.firstDayOfWeek ?: DayOfWeek.MONDAY.isoDayNumber
+
+                val weekIndex = appSettingsRepository.getWeekIndexAtDate(
+                    today, config?.semesterStartDate, firstDayOfWeek
+                )?.takeIf { it in 1..totalWeeks }
 
                 // 判定今天是否在跳过日期集合中
                 val isSkippedDay = settings.skippedDates.contains(todayStr)

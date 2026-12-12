@@ -51,11 +51,9 @@ import com.xingheyuzhuan.shiguangschedule.ui.theme.LocalIsDarkTheme
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
-import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.number
-import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
@@ -75,7 +73,6 @@ import shiguangschedule.shared.generated.resources.title_semester_not_set
 import shiguangschedule.shared.generated.resources.title_today_schedule
 import shiguangschedule.shared.generated.resources.title_vacation_until_start
 import shiguangschedule.shared.generated.resources.week_days_full_names
-import kotlin.time.Clock
 
 private const val DEFAULT_TIME_ZERO = "00:00"
 private const val EMPTY_TIME_PLACEHOLDER = "--:--"
@@ -118,7 +115,8 @@ fun TodayScheduleScreen(
             when (val state = uiState) {
                 is TodayUiState.Loading -> Unit
                 is TodayUiState.Success -> {
-                    TodayContent(state, gridStyle, isDark)
+                    val now by viewModel.now.collectAsState()
+                    TodayContent(state, gridStyle, isDark, now.time)
                 }
             }
         }
@@ -130,14 +128,13 @@ fun TodayContent(
     state: TodayUiState.Success,
     gridStyle: ScheduleGridStyle,
     isDark: Boolean,
+    currentTime: LocalTime,
     modifier: Modifier = Modifier
 ) {
-    val currentTime = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).time }
-
     val targetScrollIndex = remember(state.courses, currentTime) {
         val firstActiveIndex = state.courses.indexOfFirst { model ->
             try {
-                LocalTime.parse(model.endTime ?: DEFAULT_TIME_ZERO) >= currentTime
+                LocalTime.parse(model.endTime ?: DEFAULT_TIME_ZERO) > currentTime
             } catch (e: Exception) {
                 true
             }
@@ -283,13 +280,13 @@ fun CourseTimelineItem(
     model: CourseDisplayModel,
     gridStyle: ScheduleGridStyle,
     isDark: Boolean,
-    currentTime: LocalTime = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).time }
+    currentTime: LocalTime
 ) {
     val startParsed = remember(model.startTime) { runCatching { LocalTime.parse(model.startTime ?: DEFAULT_TIME_ZERO) }.getOrNull() }
     val endParsed = remember(model.endTime) { runCatching { LocalTime.parse(model.endTime ?: DEFAULT_TIME_ZERO) }.getOrNull() }
 
     val isFinished = remember(endParsed, currentTime) {
-        endParsed != null && endParsed < currentTime
+        endParsed != null && endParsed <= currentTime
     }
     val isOngoing = remember(startParsed, endParsed, currentTime) {
         startParsed != null && endParsed != null && currentTime >= startParsed && currentTime < endParsed

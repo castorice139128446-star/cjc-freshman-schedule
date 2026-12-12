@@ -188,25 +188,11 @@ fun MoreOptionsScreen(
                         onClick = { startUpdateCheck() }
                     )
 
-                    // 教务账号自动填充
-                    SettingListItem(
-                        icon = vectorResource(Res.drawable.account_circle_24px),
-                        title = "教务账号自动填充",
-                        onClick = { onNavigate(Destination.CredentialSettings) }
-                    )
-
                     // 语言切换 (导航至独立页面)
                     SettingListItem(
                         icon = vectorResource(Res.drawable.language_24px),
                         title = stringResource(Res.string.item_language_settings),
                         onClick = { onNavigate(Destination.LanguageSettings) }
-                    )
-
-                    // 主题设置
-                    SettingListItem(
-                        icon = vectorResource(Res.drawable.palette_24px),
-                        title = stringResource(Res.string.theme_settings_title),
-                        onClick = { onNavigate(Destination.ThemeSettings) }
                     )
 
                     // 启动页面设置

@@ -11,6 +11,7 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepositor
 import com.xingheyuzhuan.shiguangschedule.data.repository.TimeScheduleRepository
 import com.xingheyuzhuan.shiguangschedule.navigation.AddEditCourseChannel
 import com.xingheyuzhuan.shiguangschedule.navigation.PresetCourseData
+import com.xingheyuzhuan.shiguangschedule.ui.schedule.resolveCustomSections
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +47,39 @@ data class CourseScheme(
     val colorIndex: Int = 0
 )
 
+internal fun CourseScheme.toCourse(
+    tableId: String,
+    name: String,
+    timeSlots: List<TimeSlot>,
+    original: Course?
+): Course {
+    // 编辑器用 1 作为空节次的显示值，保存时要从原记录区分缺失节次和真正的第一节。
+    val sections = if (isCustomTime) {
+        resolveCustomSections(
+            timeSlots, original?.startSection, original?.endSection, customStartTime, customEndTime,
+            timeChanged = original?.isCustomTime != true ||
+                original.customStartTime != customStartTime || original.customEndTime != customEndTime
+        )
+    } else {
+        startSection..endSection
+    }
+    return Course(
+        id = dbId ?: Uuid.random().toString(),
+        courseTableId = tableId,
+        name = name,
+        teacher = teacher,
+        position = position,
+        remark = remark,
+        day = day,
+        startSection = sections.first,
+        endSection = sections.last,
+        isCustomTime = isCustomTime,
+        customStartTime = customStartTime.takeIf { isCustomTime },
+        customEndTime = customEndTime.takeIf { isCustomTime },
+        colorInt = colorIndex
+    )
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @KoinViewModel
 class AddEditCourseViewModel(
@@ -64,7 +98,7 @@ class AddEditCourseViewModel(
     private val _uiEvent = Channel<UiEvent>(Channel.BUFFERED)
     val uiEvent = _uiEvent.receiveAsFlow()
 
-    private var originalDbIds = setOf<String>()
+    private var originals = emptyMap<String, Course>()
     private var initialName: String = ""
     private var initialSchemes: List<CourseScheme> = emptyList()
 
@@ -140,7 +174,7 @@ class AddEditCourseViewModel(
                                 )
                             )
                         } else {
-                            originalDbIds = relatedCourseWithWeeks.map { it.course.id }.toSet()
+                            originals = relatedCourseWithWeeks.associate { it.course.id to it.course }
                             relatedCourseWithWeeks.map { cw ->
                                 CourseScheme(
                                     id = cw.course.id,
@@ -279,26 +313,12 @@ class AddEditCourseViewModel(
             val tableId = state.currentCourseTableId.orEmpty()
             val currentSchemeDbIds = state.schemes.mapNotNull { it.dbId }.toSet()
 
-            (originalDbIds - currentSchemeDbIds).forEach { idToRemove ->
+            (originals.keys - currentSchemeDbIds).forEach { idToRemove ->
                 courseTableRepository.deleteCourse(createEmptyCourseForDelete(idToRemove, tableId))
             }
 
             state.schemes.forEach { scheme ->
-                val course = Course(
-                    id = scheme.dbId ?: Uuid.random().toString(),
-                    courseTableId = tableId,
-                    name = state.name,
-                    teacher = scheme.teacher,
-                    position = scheme.position,
-                    remark = scheme.remark,
-                    day = scheme.day,
-                    startSection = if (scheme.isCustomTime) null else scheme.startSection,
-                    endSection = if (scheme.isCustomTime) null else scheme.endSection,
-                    isCustomTime = scheme.isCustomTime,
-                    customStartTime = if (scheme.isCustomTime) scheme.customStartTime else null,
-                    customEndTime = if (scheme.isCustomTime) scheme.customEndTime else null,
-                    colorInt = scheme.colorIndex
-                )
+                val course = scheme.toCourse(tableId, state.name, state.timeSlots, originals[scheme.dbId])
                 courseTableRepository.upsertCourse(course, scheme.weeks.toList())
             }
             _uiEvent.send(UiEvent.SaveSuccess)
@@ -308,7 +328,7 @@ class AddEditCourseViewModel(
     fun onDelete() {
         viewModelScope.launch {
             val tableId = uiState.value.currentCourseTableId.orEmpty()
-            originalDbIds.forEach { id ->
+            originals.keys.forEach { id ->
                 courseTableRepository.deleteCourse(createEmptyCourseForDelete(id, tableId))
             }
             _uiEvent.send(UiEvent.DeleteSuccess)

@@ -142,32 +142,40 @@ import kotlin.time.Clock
 fun SettingsListContent(
     currentStyle: ScheduleGridStyleComposed,
     viewModel: StyleSettingsViewModel,
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+    editingDarkPool: Boolean,
+    onEditingDarkPoolChange: (Boolean) -> Unit,
     onWallpaperClick: () -> Unit,
     onPick: (isDark: Boolean, index: Int) -> Unit
 ) {
-    // 3 个紧凑分页标签：默认首屏就是「配色」，告别冗长滚动
-    var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("配色", "外观", "显示")
-    val isCurrentDark = LocalIsDarkTheme.current
-    var editingDarkPool by remember(isCurrentDark) { mutableStateOf(isCurrentDark) }
+    // 三个分页各自记忆滚动位置，切换标签时互不串位
+    val colorTabScroll = rememberScrollState()
+    val appearanceTabScroll = rememberScrollState()
+    val displayTabScroll = rememberScrollState()
+    val activeScroll = when (selectedTab) {
+        0 -> colorTabScroll
+        1 -> appearanceTabScroll
+        else -> displayTabScroll
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
     ) {
-        // 顶部 3 段式紧凑分页胶囊
         StyleSegmentedTabs(
             tabs = tabs,
             selectedIndex = selectedTab,
-            onSelect = { selectedTab = it },
+            onSelect = onSelectTab,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
         )
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(activeScroll)
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -180,7 +188,7 @@ fun SettingsListContent(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            // 浅色 / 深色色池双切胶囊
+                            // 浅色 / 深色色池双切胶囊（同步驱动上方预览切换深浅色）
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
@@ -197,7 +205,7 @@ fun SettingsListContent(
                                                 if (active) MaterialTheme.colorScheme.primary
                                                 else Color.Transparent
                                             )
-                                            .clickable { editingDarkPool = isDark }
+                                            .clickable { onEditingDarkPoolChange(isDark) }
                                             .padding(horizontal = 11.dp, vertical = 5.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -212,10 +220,10 @@ fun SettingsListContent(
                                 }
                             }
 
-                            // 紧凑增减色槽按钮（- / 数量 / +）
+                            // 紧凑增减色槽按钮（- / 数量 / +），达到上限 40 自动禁用 +
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 CompactCircleActionButton(
                                     text = "−",
@@ -226,11 +234,12 @@ fun SettingsListContent(
                                     text = "${currentStyle.courseColorMaps.size}",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 2.dp)
                                 )
                                 CompactCircleActionButton(
                                     text = "+",
-                                    enabled = true,
+                                    enabled = currentStyle.courseColorMaps.size < 40,
                                     onClick = { viewModel.appendColorSlot() }
                                 )
                             }
@@ -280,17 +289,21 @@ fun SettingsListContent(
                 }
 
                 1 -> {
-                    // ── 分页 2：外观（课块样式与尺寸）──
+                    // ── 分页 2：外观（课块样式与有效尺寸，已移除在节次模式下无效的格子高度）──
                     StyleCard {
                         BorderTypeSelector(currentStyle.borderType) { viewModel.updateBorderType(it) }
                         Spacer(Modifier.height(12.dp))
                         StyleSliderItem(stringResource(Res.string.label_corner_radius), currentStyle.courseBlockCornerRadius.value, 0f..24f, 1f) { viewModel.updateCornerRadius(it) }
                         Spacer(Modifier.height(8.dp))
-                        StyleSliderItem(stringResource(Res.string.label_opacity), currentStyle.courseBlockAlpha, 0.1f..1f, 0.05f) { viewModel.updateAlpha(it) }
+                        StyleSliderItem(
+                            label = stringResource(Res.string.label_opacity),
+                            value = currentStyle.courseBlockAlpha,
+                            range = 0.1f..1f,
+                            stepValue = 0.05f,
+                            isPercent = true
+                        ) { viewModel.updateAlpha(it) }
                         Spacer(Modifier.height(8.dp))
                         StyleSliderItem(stringResource(Res.string.label_font_scale), currentStyle.fontScale, 0.5f..2.0f, 0.1f) { viewModel.updateCourseBlockFontScale(it) }
-                        Spacer(Modifier.height(8.dp))
-                        StyleSliderItem(stringResource(Res.string.label_section_height), currentStyle.sectionHeight.value, 40f..120f) { viewModel.updateSectionHeight(it) }
                     }
 
                     StyleCard {
@@ -403,25 +416,33 @@ private fun CompactCircleActionButton(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    // 外层 36dp 扩大触控热区，内层保持精致 28dp 圆形视觉
     Box(
         modifier = Modifier
-            .size(28.dp)
+            .size(36.dp)
             .clip(CircleShape)
-            .background(
-                if (enabled) MaterialTheme.colorScheme.surfaceContainer
-                else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.4f)
-            )
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = text,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (enabled) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-        )
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(
+                    if (enabled) MaterialTheme.colorScheme.surfaceContainer
+                    else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.4f)
+                )
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            )
+        }
     }
 }
 
@@ -828,28 +849,42 @@ fun StyleSliderItem(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     stepValue: Float = 1f,
+    isPercent: Boolean = false,
     onValueChange: (Float) -> Unit
 ) {
     var showDialog by remember { mutableStateOf(false) }
     val isIntegerStep = stepValue >= 1f
 
     fun formatValue(v: Float): String {
-        return if (isIntegerStep) {
-            "${v.toInt()}"
-        } else {
-            val rounded = (v * 10).roundToInt() / 10.0
-            if (rounded % 1.0 == 0.0) "${rounded.toInt()}.0" else "$rounded"
+        return when {
+            isPercent -> "${(v * 100).roundToInt()}%"
+            isIntegerStep -> "${v.roundToInt()}"
+            else -> {
+                val rounded = (v * 10).roundToInt() / 10.0
+                if (rounded % 1.0 == 0.0) "${rounded.toInt()}.0" else "$rounded"
+            }
+        }
+    }
+
+    fun formatInput(v: Float): String {
+        return when {
+            isPercent -> "${(v * 100).roundToInt()}"
+            isIntegerStep -> "${v.roundToInt()}"
+            else -> {
+                val rounded = (v * 10).roundToInt() / 10.0
+                if (rounded % 1.0 == 0.0) "${rounded.toInt()}.0" else "$rounded"
+            }
         }
     }
 
     val steps = remember(range, stepValue) {
         if (stepValue > 0f) {
-            ((range.endInclusive - range.start) / stepValue).toInt() - 1
+            ((range.endInclusive - range.start) / stepValue).roundToInt() - 1
         } else 0
     }
 
     if (showDialog) {
-        var textFieldValue by remember { mutableStateOf(formatValue(value)) }
+        var textFieldValue by remember { mutableStateOf(formatInput(value)) }
 
         AlertDialog(
             onDismissRequest = { showDialog = false },
@@ -864,7 +899,7 @@ fun StyleSliderItem(
                     OutlinedTextField(
                         value = textFieldValue,
                         onValueChange = { input ->
-                            if (isIntegerStep) {
+                            if (isIntegerStep || isPercent) {
                                 if (input.all { it.isDigit() }) textFieldValue = input
                             } else {
                                 if (input.all { it.isDigit() || it == '.' }) textFieldValue = input
@@ -872,8 +907,9 @@ fun StyleSliderItem(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
+                        suffix = if (isPercent) { { Text("%") } } else null,
                         keyboardOptions = KeyboardOptions(
-                            keyboardType = if (isIntegerStep) KeyboardType.Number
+                            keyboardType = if (isIntegerStep || isPercent) KeyboardType.Number
                             else KeyboardType.Decimal
                         ),
                         placeholder = { Text(stringResource(Res.string.placeholder_input_value)) }
@@ -882,7 +918,8 @@ fun StyleSliderItem(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val newValue = textFieldValue.toFloatOrNull()
+                    val parsed = textFieldValue.toFloatOrNull()
+                    val newValue = if (parsed != null && isPercent) parsed / 100f else parsed
                     if (newValue != null) {
                         val clampedValue = newValue.coerceIn(range.start, range.endInclusive)
                         val steppedValue = if (stepValue > 0f) {
@@ -946,18 +983,20 @@ fun StyleSliderItem(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(14.dp)
+                        .height(12.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     SliderDefaults.Track(
                         sliderState = sliderState,
-                        modifier = Modifier.fillMaxWidth().height(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(12.dp),
                         colors = SliderDefaults.colors(
                             activeTrackColor = MaterialTheme.colorScheme.primary,
                             inactiveTrackColor = Color.Transparent
                         ),
+                        drawStopIndicator = {},
+                        drawTick = { _, _ -> },
                         thumbTrackGapSize = 0.dp,
                         trackInsideCornerSize = 0.dp
                     )

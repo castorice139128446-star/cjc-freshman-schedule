@@ -295,11 +295,7 @@ fun App() {
 
                 AppNavigation(
                     startDestination = startDest,
-                    onReenterCredentials = {
-                        autoOpenDest = null
-                        gateChecked = true
-                        showGate = true
-                    }
+                    onSkipCredentials = { autoOpenDest = null }
                 )
             }
         }
@@ -311,7 +307,7 @@ fun App() {
 @Composable
 fun AppNavigation(
     startDestination: Destination,
-    onReenterCredentials: () -> Unit = {}
+    onSkipCredentials: () -> Unit = {}
 ) {
     val backStack = rememberNavBackStack(
         configuration = navSavedStateConfig,
@@ -337,13 +333,28 @@ fun AppNavigation(
         }
     }
 
-    val onBack: () -> Unit = remember(backStack, onReenterCredentials) {
+    // 重填时仅卸载页面，保留原 WebView 的适配器、autoImport 和整个返回栈。
+    // 首次引导才需要从学校历史重新解析导入地址。
+    var reentering by rememberSaveable { mutableStateOf(false) }
+    if (reentering && currentDestination is Destination.WebView) {
+        CredentialGateScreen(
+            onProceed = { reentering = false },
+            onSkip = {
+                onSkipCredentials()
+                onNavigate(Destination.CourseSchedule)
+                reentering = false
+            }
+        )
+        return
+    }
+
+    val onBack: () -> Unit = remember(backStack) {
         {
             if (backStack.size > 1) {
                 backStack.removeAt(backStack.lastIndex)
             } else if (backStack.lastOrNull() is Destination.WebView) {
                 // 首次引导直接进入教务页时栈底只有 WebView：返回即回到重填账号密码页，避免卡死
-                onReenterCredentials()
+                reentering = true
             }
         }
     }
@@ -406,7 +417,7 @@ fun AppNavigation(
                         onNavigate = onNavigate,
                         onNavigatePushed = onNavigatePushed,
                         onBack = onBack,
-                        onReenterCredentials = onReenterCredentials,
+                        onReenterCredentials = { reentering = true },
                         onNavHideFractionChanged = { navHideFraction = it }
                     )
                 }

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xingheyuzhuan.shiguangschedule.data.repository.CredentialRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.vectorResource
@@ -71,7 +72,8 @@ fun CredentialGateScreen(
 
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    // 按用户要求：两个开关默认开启
+    // 仅新账号默认开启，已有账号沿用保存的选择。
+    var loaded by remember { mutableStateOf(false) }
     var autoFill by remember { mutableStateOf(true) }
     var autoSubmit by remember { mutableStateOf(true) }
     var isSaving by remember { mutableStateOf(false) }
@@ -80,9 +82,12 @@ fun CredentialGateScreen(
     // 返回重填时自动回填上次输入过的学号（密码不回显，方便用户快速修改密码或核对学号）
     LaunchedEffect(Unit) {
         val savedUser = credentialRepository.usernameFlow.first()
-        if (savedUser.isNotBlank() && username.isBlank()) {
-            username = savedUser
+        if (savedUser.isNotBlank()) {
+            if (username.isBlank()) username = savedUser
+            autoFill = credentialRepository.isAutoFillEnabledFlow.first()
+            autoSubmit = credentialRepository.isAutoSubmitFlow.first()
         }
+        loaded = true
     }
 
     Surface(
@@ -174,7 +179,6 @@ fun CredentialGateScreen(
 
             Spacer(Modifier.height(20.dp))
 
-            // 两个开关（默认开启）
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -183,7 +187,7 @@ fun CredentialGateScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("自动填充账号密码", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     }
-                    Switch(checked = autoFill, onCheckedChange = { autoFill = it })
+                    Switch(checked = autoFill, enabled = loaded && !isSaving, onCheckedChange = { autoFill = it })
                 }
 
                 Spacer(Modifier.height(6.dp))
@@ -200,7 +204,7 @@ fun CredentialGateScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(checked = autoSubmit, onCheckedChange = { autoSubmit = it })
+                    Switch(checked = autoSubmit, enabled = loaded && !isSaving, onCheckedChange = { autoSubmit = it })
                 }
             }
 
@@ -225,18 +229,24 @@ fun CredentialGateScreen(
                     }
                     isSaving = true
                     scope.launch {
-                        val ok = credentialRepository.saveCredential(username.trim(), password)
-                        credentialRepository.setEnabled(autoFill)
-                        credentialRepository.setAutoSubmit(autoSubmit)
-                        isSaving = false
-                        if (ok) {
-                            onProceed()
-                        } else {
+                        try {
+                            if (credentialRepository.saveCredential(username.trim(), password)) {
+                                credentialRepository.setEnabled(autoFill)
+                                credentialRepository.setAutoSubmit(autoSubmit)
+                                onProceed()
+                            } else {
+                                errorText = "保存失败，请重试"
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
                             errorText = "保存失败，请重试"
+                        } finally {
+                            isSaving = false
                         }
                     }
                 },
-                enabled = !isSaving,
+                enabled = loaded && !isSaving,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)

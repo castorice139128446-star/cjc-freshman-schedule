@@ -107,7 +107,8 @@ fun CourseBlock(
             }
         }
         else -> {
-            Modifier.border(borderWidth, borderColor.copy(alpha = borderAlpha), shape)
+            if (isFloating) Modifier.border(borderWidth, borderColor.copy(alpha = borderAlpha), shape)
+            else Modifier
         }
     }
 
@@ -175,15 +176,6 @@ fun CourseBlock(
                     .weight(1f, fill = false),
                 style = TextStyle(lineHeight = 1.22.em)
             )
-
-            // 课表上只显示课程名和地点，不显示任课教师（老师详情点击课程块后可见）
-            val hideTeacherOnGrid = true
-            if (!hideTeacherOnGrid && !style.hideTeacher) {
-                val teacher = course.teacher
-                if (teacher.isNotBlank()) {
-                    Text(text = teacher, fontSize = s10, color = textColor.copy(alpha = 0.78f), textAlign = textAlign, overflow = TextOverflow.Ellipsis, style = TextStyle(lineHeight = 1.em))
-                }
-            }
 
             if (!style.hideLocation) {
                 val position = course.position

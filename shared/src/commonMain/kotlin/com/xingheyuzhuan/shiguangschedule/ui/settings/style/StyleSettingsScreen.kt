@@ -28,10 +28,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +51,28 @@ import com.xingheyuzhuan.shiguangschedule.tool.rememberFileManager
 import com.xingheyuzhuan.shiguangschedule.ui.components.AdvancedColorPicker
 import com.xingheyuzhuan.shiguangschedule.ui.components.ColorPickerConfig
 import com.xingheyuzhuan.shiguangschedule.ui.components.ImageCropper
+import com.xingheyuzhuan.shiguangschedule.ui.theme.DarkAccentInk
+import com.xingheyuzhuan.shiguangschedule.ui.theme.DarkAccentPrimary
+import com.xingheyuzhuan.shiguangschedule.ui.theme.DarkAccentSoft
+import com.xingheyuzhuan.shiguangschedule.ui.theme.DarkCanvasBackground
+import com.xingheyuzhuan.shiguangschedule.ui.theme.DarkCardSurface
+import com.xingheyuzhuan.shiguangschedule.ui.theme.DarkHairlineBorder
+import com.xingheyuzhuan.shiguangschedule.ui.theme.DarkInkPrimary
+import com.xingheyuzhuan.shiguangschedule.ui.theme.DarkInkSecondary
+import com.xingheyuzhuan.shiguangschedule.ui.theme.DarkOnAccentPrimary
+import com.xingheyuzhuan.shiguangschedule.ui.theme.DarkOutlineMuted
+import com.xingheyuzhuan.shiguangschedule.ui.theme.DarkSurfaceSubtle
+import com.xingheyuzhuan.shiguangschedule.ui.theme.DefaultThemeColor
+import com.xingheyuzhuan.shiguangschedule.ui.theme.LightAccentInk
+import com.xingheyuzhuan.shiguangschedule.ui.theme.LightAccentSoft
+import com.xingheyuzhuan.shiguangschedule.ui.theme.LightCanvasBackground
+import com.xingheyuzhuan.shiguangschedule.ui.theme.LightCardSurface
+import com.xingheyuzhuan.shiguangschedule.ui.theme.LightHairlineBorder
+import com.xingheyuzhuan.shiguangschedule.ui.theme.LightInkPrimary
+import com.xingheyuzhuan.shiguangschedule.ui.theme.LightInkSecondary
+import com.xingheyuzhuan.shiguangschedule.ui.theme.LightOutlineMuted
+import com.xingheyuzhuan.shiguangschedule.ui.theme.LightSurfaceSubtle
+import com.xingheyuzhuan.shiguangschedule.ui.theme.LocalIsDarkTheme
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -75,6 +100,12 @@ fun StyleSettingsScreen(
     var isDarkTarget by remember { mutableStateOf(false) }
     var selectedColorIndex by remember { mutableIntStateOf(0) }
     var showResetDialog by remember { mutableStateOf(false) }
+
+    // 提升分页和色池选择状态，旋转/横屏不丢失，并让「配色」页切深浅色池时同步切换顶部预览主题
+    val appIsDark = LocalIsDarkTheme.current
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var editingDarkPool by rememberSaveable(appIsDark) { mutableStateOf(appIsDark) }
+    val previewDark = if (selectedTab == 0) editingDarkPool else appIsDark
 
     val sheetState = rememberModalBottomSheetState()
 
@@ -175,20 +206,62 @@ fun StyleSettingsScreen(
             val previewContent = @Composable { modifier: Modifier ->
                 val density = LocalDensity.current
                 val windowWidthDp = with(density) { containerSize.width.toDp() }
-                Box(
-                    modifier = modifier
-                        .background(MaterialTheme.colorScheme.background)
-                        .horizontalScroll(rememberScrollState())
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    awaitPointerEvent()
+                val baseScheme = MaterialTheme.colorScheme
+                val previewScheme = remember(previewDark, appIsDark, baseScheme) {
+                    if (previewDark == appIsDark) {
+                        baseScheme
+                    } else if (previewDark) {
+                        baseScheme.copy(
+                            primary = DarkAccentPrimary,
+                            onPrimary = DarkOnAccentPrimary,
+                            primaryContainer = DarkAccentSoft,
+                            onPrimaryContainer = DarkAccentInk,
+                            background = DarkCanvasBackground,
+                            onBackground = DarkInkPrimary,
+                            surface = DarkCanvasBackground,
+                            onSurface = DarkInkPrimary,
+                            surfaceVariant = DarkSurfaceSubtle,
+                            onSurfaceVariant = DarkInkSecondary,
+                            surfaceContainerLowest = DarkCardSurface,
+                            outline = DarkOutlineMuted,
+                            outlineVariant = DarkHairlineBorder
+                        )
+                    } else {
+                        baseScheme.copy(
+                            primary = DefaultThemeColor,
+                            onPrimary = Color.White,
+                            primaryContainer = LightAccentSoft,
+                            onPrimaryContainer = LightAccentInk,
+                            background = LightCanvasBackground,
+                            onBackground = LightInkPrimary,
+                            surface = LightCanvasBackground,
+                            onSurface = LightInkPrimary,
+                            surfaceVariant = LightSurfaceSubtle,
+                            onSurfaceVariant = LightInkSecondary,
+                            surfaceContainerLowest = LightCardSurface,
+                            outline = LightOutlineMuted,
+                            outlineVariant = LightHairlineBorder
+                        )
+                    }
+                }
+                CompositionLocalProvider(LocalIsDarkTheme provides previewDark) {
+                    MaterialTheme(colorScheme = previewScheme) {
+                        Box(
+                            modifier = modifier
+                                .background(MaterialTheme.colorScheme.background)
+                                .horizontalScroll(rememberScrollState())
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent()
+                                        }
+                                    }
                                 }
+                        ) {
+                            Box(modifier = Modifier.requiredWidth(windowWidthDp)) {
+                                ScheduleGridContent(currentStyle, demoUiState)
                             }
                         }
-                ) {
-                    Box(modifier = Modifier.requiredWidth(windowWidthDp)) {
-                        ScheduleGridContent(currentStyle, demoUiState)
                     }
                 }
             }
@@ -205,6 +278,10 @@ fun StyleSettingsScreen(
                         SettingsListContent(
                             currentStyle = currentStyle,
                             viewModel = viewModel,
+                            selectedTab = selectedTab,
+                            onSelectTab = { selectedTab = it },
+                            editingDarkPool = editingDarkPool,
+                            onEditingDarkPoolChange = { editingDarkPool = it },
                             onWallpaperClick = { fileManager.pickImage() }
                         ) { isDark, idx ->
                             isDarkTarget = isDark
@@ -229,6 +306,10 @@ fun StyleSettingsScreen(
                         SettingsListContent(
                             currentStyle = currentStyle,
                             viewModel = viewModel,
+                            selectedTab = selectedTab,
+                            onSelectTab = { selectedTab = it },
+                            editingDarkPool = editingDarkPool,
+                            onEditingDarkPoolChange = { editingDarkPool = it },
                             onWallpaperClick = { fileManager.pickImage() }
                         ) { isDark, idx ->
                             isDarkTarget = isDark
@@ -241,23 +322,25 @@ fun StyleSettingsScreen(
 
             if (showColorPicker) {
                 ModalBottomSheet(onDismissRequest = { showColorPicker = false }, sheetState = sheetState) {
-                    val initialColor = styleState?.courseColorMaps?.getOrNull(selectedColorIndex)?.let { pair ->
-                        if (isDarkTarget) pair.dark else pair.light
-                    } ?: Color.Gray
+                    key(isDarkTarget, selectedColorIndex) {
+                        val initialColor = styleState?.courseColorMaps?.getOrNull(selectedColorIndex)?.let { pair ->
+                            if (isDarkTarget) pair.dark else pair.light
+                        } ?: Color.Gray
 
-                    var currentColorInPicker by remember { mutableStateOf(initialColor) }
+                        var currentColorInPicker by remember { mutableStateOf(initialColor) }
 
-                    AdvancedColorPicker(
-                        initialColor = initialColor,
-                        config = ColorPickerConfig(showAlpha = false),
-                        onColorChanged = { newColor ->
-                            currentColorInPicker = newColor
-                            viewModel.updatePrimaryColor(selectedColorIndex, newColor, isDarkTarget)
-                        },
-                        previewContent = {
-                            ColorPreviewBox(currentColorInPicker, !isDarkTarget)
-                        }
-                    )
+                        AdvancedColorPicker(
+                            initialColor = initialColor,
+                            config = ColorPickerConfig(showAlpha = false),
+                            onColorChanged = { newColor ->
+                                currentColorInPicker = newColor
+                                viewModel.updatePrimaryColor(selectedColorIndex, newColor, isDarkTarget)
+                            },
+                            previewContent = {
+                                ColorPreviewBox(currentColorInPicker, !isDarkTarget)
+                            }
+                        )
+                    }
                     Spacer(modifier = Modifier.navigationBarsPadding())
                 }
             }

@@ -9,6 +9,7 @@ import com.xingheyuzhuan.shiguangschedule.data.model.ScheduleGridStyle
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.BorderTypeProto
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleGridStyleProto
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleModeProto
+import com.xingheyuzhuan.shiguangschedule.data.model.migrateLegacyStyle
 import com.xingheyuzhuan.shiguangschedule.data.model.toCompose
 import com.xingheyuzhuan.shiguangschedule.data.model.toProto
 import kotlinx.coroutines.channels.Channel
@@ -103,13 +104,10 @@ class StyleSettingsRepository(
      * 将还原的字节数组与本地壁纸路径合并后写入 DataStore。
      */
     suspend fun restoreRawStyleBytes(bytes: ByteArray): Result<Unit> = runCatching {
-        val currentLocalProto = dataStore.data.first()
-        val localWallpaperPath = currentLocalProto.background_image_path
-
         val backupProto = ScheduleGridStyleProto.ADAPTER.decode(bytes)
-        val finalProto = backupProto.copy(background_image_path = localWallpaperPath)
-
-        dataStore.updateData { finalProto }
+        dataStore.updateData { current ->
+            backupProto.copy(background_image_path = current.background_image_path)
+        }
         _styleUpdatedChannel.trySend(Unit)
     }
 
@@ -130,7 +128,7 @@ class StyleSettingsRepository(
         transform: (ScheduleGridStyleProto) -> ScheduleGridStyleProto
     ) {
         dataStore.updateData { currentProto ->
-            transform(currentProto)
+            transform(currentProto.migrateLegacyStyle())
         }
         _styleUpdatedChannel.trySend(Unit)
     }
@@ -172,19 +170,12 @@ class StyleSettingsRepository(
         it.copy(course_block_alpha_float = alpha)
     }
 
-    /** 设置课程颜色映射列表 */
-    suspend fun setCourseColorMaps(maps: List<DualColor>) {
-        updateStyle {
-            it.copy(course_color_maps = maps.map { dc -> dc.toProto() })
-        }
-    }
-
-    /** 重置所有样式设置为默认值 */
-    suspend fun resetAllStyleSettings() {
-        dataStore.updateData {
-            ScheduleGridStyleProto()
-        }
-        _styleUpdatedChannel.trySend(Unit)
+    /** 读取、修改、写回同一份最新色板，避免连续编辑时用旧快照覆盖其他槽位。 */
+    suspend fun updateCourseColorMaps(transform: (List<DualColor>) -> List<DualColor>) = updateStyle { proto ->
+        val current = proto.course_color_maps.map { it.toCompose() }.ifEmpty { ScheduleGridStyle.DEFAULT_COLOR_MAPS }
+        val updated = transform(current)
+        if (updated.isEmpty() || updated == current) proto
+        else proto.copy(course_color_maps = updated.map { it.toProto() })
     }
 
     /** 设置是否隐藏左侧时间列的具体时间 */
@@ -257,9 +248,15 @@ class StyleSettingsRepository(
         it.copy(course_text_color_long = color?.toArgb()?.toLong())
     }
 
-    /** 设置背景壁纸路径 */
-    suspend fun setBackgroundImagePath(path: String) = updateStyle {
-        it.copy(background_image_path = path)
+    /** 提交成功后返回本次实际替换掉的路径，供调用者清理旧文件。 */
+    suspend fun replaceWallpaper(path: String, resetStyle: Boolean = false): String? {
+        var previous: String? = null
+        updateStyle { current ->
+            previous = current.background_image_path
+            val style = if (resetStyle) ScheduleGridStyleProto() else current
+            style.copy(background_image_path = path)
+        }
+        return previous
     }
 
     /** 重置样式设置但保留壁纸 */

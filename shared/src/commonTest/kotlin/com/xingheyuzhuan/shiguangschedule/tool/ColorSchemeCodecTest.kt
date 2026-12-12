@@ -2,6 +2,11 @@ package com.xingheyuzhuan.shiguangschedule.tool
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.datastore.preferences.core.mutablePreferencesOf
+import com.xingheyuzhuan.shiguangschedule.data.model.AppSettingsModel
+import com.xingheyuzhuan.shiguangschedule.data.model.AppThemeMode
+import com.xingheyuzhuan.shiguangschedule.data.model.migrateLegacyStyle
+import com.xingheyuzhuan.shiguangschedule.ui.theme.DefaultThemeColor
 import com.xingheyuzhuan.shiguangschedule.data.model.DualColor
 import com.xingheyuzhuan.shiguangschedule.data.model.ScheduleGridStyle
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleGridStyleProto
@@ -88,6 +93,40 @@ class ColorSchemeCodecTest {
             assertEquals(ScheduleGridStyle.DEFAULT_COLOR_MAPS, migrated.courseColorMaps)
             assertEquals(ScheduleGridStyle.DEFAULT_BLOCK_CORNER_RADIUS, migrated.courseBlockCornerRadiusDp)
         }
+    }
+
+    @Test
+    fun 空色板和已迁移色板允许重新设置4dp圆角() {
+        val empty = ScheduleGridStyleProto(course_block_corner_radius_dp = 4f)
+        assertEquals(4f, empty.toCompose().courseBlockCornerRadiusDp)
+        val legacy = empty.copy(course_color_maps = ScheduleGridStyle.LEGACY_NEON_COLOR_MAPS.map { it.toProto() })
+        val edited = legacy.migrateLegacyStyle().copy(course_block_corner_radius_dp = 4f)
+        assertEquals(4f, edited.toCompose().courseBlockCornerRadiusDp)
+    }
+
+    @Test
+    fun 历史天蓝色兼容两种存储形式且保留自定义设置() {
+        val prefs = mutablePreferencesOf()
+        prefs[AppSettingsModel.KEY_THEME_MODE] = AppThemeMode.FOLLOW_SYSTEM.value
+        prefs[AppSettingsModel.KEY_USE_DYNAMIC_COLOR] = true
+        for (legacy in listOf(0xFF73CAF8L, 0xFF73CAF8.toInt().toLong())) {
+            prefs[AppSettingsModel.KEY_CUSTOM_LIGHT_PRIMARY] = legacy
+            prefs[AppSettingsModel.KEY_CUSTOM_DARK_PRIMARY] = legacy
+            val migrated = AppSettingsModel.fromPreferences(prefs, "")
+            assertEquals(false, migrated.useDynamicColor)
+            assertEquals(DefaultThemeColor.toArgb().toLong(), migrated.customLightPrimary)
+            assertEquals(DefaultThemeColor.toArgb().toLong(), migrated.customDarkPrimary)
+        }
+        prefs[AppSettingsModel.KEY_CUSTOM_LIGHT_PRIMARY] = 0xFF123456L
+        prefs[AppSettingsModel.KEY_CUSTOM_DARK_PRIMARY] = 0xFF654321L
+        val custom = AppSettingsModel.fromPreferences(prefs, "")
+        assertEquals(0xFF123456L, custom.customLightPrimary)
+        assertEquals(0xFF654321L, custom.customDarkPrimary)
+        assertEquals(true, custom.useDynamicColor)
+
+        prefs[AppSettingsModel.KEY_UI_THEME_MIGRATED_V10] = true
+        prefs[AppSettingsModel.KEY_CUSTOM_LIGHT_PRIMARY] = 0xFF73CAF8L
+        assertEquals(0xFF73CAF8L, AppSettingsModel.fromPreferences(prefs, "").customLightPrimary)
     }
 
     @Test
