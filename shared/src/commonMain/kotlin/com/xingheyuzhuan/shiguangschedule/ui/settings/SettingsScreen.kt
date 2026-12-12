@@ -196,7 +196,7 @@ fun SettingsScreen(
                     )
                 }
 
-                // 2. 分组一：学期与显示（最常用的状态一目了然）
+                // 2. 分组一：学期与显示
                 item {
                     SettingsSectionCard(title = "学期与显示") {
                         SettingsActionRow(
@@ -204,7 +204,6 @@ fun SettingsScreen(
                             iconBg = Color(0xFFE8F1FF),
                             iconTint = Color(0xFF2F6FED),
                             title = "开学日期",
-                            subtitle = "自动推算当前第几周",
                             badgeText = formattedDate,
                             onClick = { showDatePickerModal = true }
                         )
@@ -214,7 +213,6 @@ fun SettingsScreen(
                             iconBg = Color(0xFFE7F7F0),
                             iconTint = Color(0xFF159A64),
                             title = "当前周次",
-                            subtitle = "周次不准时可直接校准",
                             badgeText = weekStatusText,
                             onClick = { showManualWeekDialog = true }
                         )
@@ -224,7 +222,6 @@ fun SettingsScreen(
                             iconBg = Color(0xFFFFF4E3),
                             iconTint = Color(0xFFD97706),
                             title = "显示周末",
-                            subtitle = "课表展示周六与周日",
                             checked = showWeekends,
                             onCheckedChange = viewModel::onShowWeekendsChanged
                         )
@@ -234,14 +231,13 @@ fun SettingsScreen(
                             iconBg = Color(0xFFF3EEFF),
                             iconTint = Color(0xFF7C3AED),
                             title = "显示非本周课程",
-                            subtitle = "淡化展示其他周次的课",
                             checked = appSettings.showNonCurrentWeekCourses,
                             onCheckedChange = viewModel::onShowNonCurrentWeekChanged
                         )
                     }
                 }
 
-                // 3. 分组二：常用功能（把最常用的人话功能放到第一层）
+                // 3. 分组二：常用功能
                 item {
                     SettingsSectionCard(title = "常用功能") {
                         SettingsActionRow(
@@ -249,7 +245,6 @@ fun SettingsScreen(
                             iconBg = Color(0xFFE8F1FF),
                             iconTint = Color(0xFF2F6FED),
                             title = "教务自动登录",
-                            subtitle = "保存学号密码，导入时自动填充",
                             onClick = { onNavigate(Destination.CredentialSettings) }
                         )
                         SettingsRowDivider()
@@ -258,7 +253,7 @@ fun SettingsScreen(
                             iconBg = Color(0xFFFDECEF),
                             iconTint = Color(0xFFE11D48),
                             title = "上课提醒",
-                            subtitle = if (appSettings.reminderEnabled) "已开启 · 课前 ${appSettings.remindBeforeMinutes} 分钟提醒" else "课前通知与自动静音",
+                            badgeText = if (appSettings.reminderEnabled) "课前 ${appSettings.remindBeforeMinutes} 分" else null,
                             onClick = { onNavigate(Destination.NotificationSettings) }
                         )
                         SettingsRowDivider()
@@ -266,8 +261,7 @@ fun SettingsScreen(
                             icon = vectorResource(Res.drawable.palette_24px),
                             iconBg = Color(0xFFECFAF4),
                             iconTint = Color(0xFF0D9488),
-                            title = "外观与课块配色",
-                            subtitle = "调整课块颜色、圆角与壁纸",
+                            title = "外观与配色",
                             onClick = { onNavigate(Destination.StyleSettings) }
                         )
                         SettingsRowDivider()
@@ -276,22 +270,20 @@ fun SettingsScreen(
                             iconBg = Color(0xFFFFF3E6),
                             iconTint = Color(0xFFEA580C),
                             title = "主题模式",
-                            subtitle = "切换浅色、深色或跟随系统",
                             badgeText = themeModeText,
                             onClick = { onNavigate(Destination.ThemeSettings) }
                         )
                     }
                 }
 
-                // 4. 分组三：课表管理（清晰归纳，不再看不懂）
+                // 4. 分组三：课表管理
                 item {
                     SettingsSectionCard(title = "课表管理") {
                         SettingsActionRow(
                             icon = vectorResource(Res.drawable.swap_horiz_24px),
                             iconBg = Color(0xFFEBF2FF),
                             iconTint = Color(0xFF3B82F6),
-                            title = "切换与管理课表",
-                            subtitle = "新建、切换或删除多张课表",
+                            title = "管理课表",
                             onClick = { onNavigate(Destination.ManageCourseTables) }
                         )
                         SettingsRowDivider()
@@ -299,8 +291,7 @@ fun SettingsScreen(
                             icon = vectorResource(Res.drawable.list_alt_24px),
                             iconBg = Color(0xFFF3EEFF),
                             iconTint = Color(0xFF6D28D9),
-                            title = "全部课程列表",
-                            subtitle = "按课程名集中查看或修改",
+                            title = "全部课程",
                             onClick = { onNavigate(Destination.CourseManagementList) }
                         )
                         SettingsRowDivider()
@@ -308,8 +299,7 @@ fun SettingsScreen(
                             icon = vectorResource(Res.drawable.edit_24px),
                             iconBg = Color(0xFFE7F7F0),
                             iconTint = Color(0xFF059669),
-                            title = "作息时间表",
-                            subtitle = "自定义各大节上下课时间",
+                            title = "作息时间",
                             onClick = { onNavigate(Destination.TimeScheduleManagement) }
                         )
                         SettingsRowDivider()
@@ -317,8 +307,7 @@ fun SettingsScreen(
                             icon = vectorResource(Res.drawable.archive_24px),
                             iconBg = Color(0xFFFFF4E3),
                             iconTint = Color(0xFFD97706),
-                            title = "备份、导出与恢复",
-                            subtitle = "导入文件、同步日历与自动恢复点",
+                            title = "备份与恢复",
                             onClick = { onNavigate(Destination.CourseTableConversion) }
                         )
                         SettingsRowDivider()
@@ -326,12 +315,10 @@ fun SettingsScreen(
                             icon = vectorResource(Res.drawable.sync_alt_24px),
                             iconBg = Color(0xFFFDECEF),
                             iconTint = Color(0xFFDB2777),
-                            title = "调课与批量清理",
-                            subtitle = "临时调课或按条件批量删除",
+                            title = "调课与清理",
                             onClick = { onNavigate(Destination.QuickActions) }
                         )
                         SettingsRowDivider()
-                        // 低频学期小参数：紧凑双胶囊，不占整页高度
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -339,13 +326,13 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             CompactSettingChip(
-                                label = "学期总周数",
-                                value = "共 $semesterTotalWeeks 周",
+                                label = "总周数",
+                                value = "$semesterTotalWeeks 周",
                                 modifier = Modifier.weight(1f),
                                 onClick = { showTotalWeeksDialog = true }
                             )
                             CompactSettingChip(
-                                label = "每周起始日",
+                                label = "起始日",
                                 value = firstDayText,
                                 modifier = Modifier.weight(1f),
                                 onClick = { showFirstDayOfWeekDialog = true }
@@ -354,15 +341,14 @@ fun SettingsScreen(
                     }
                 }
 
-                // 5. 分组四：更新与关于
+                // 5. 分组四：关于
                 item {
-                    SettingsSectionCard(title = "关于与更新") {
+                    SettingsSectionCard(title = "关于") {
                         SettingsActionRow(
                             icon = vectorResource(Res.drawable.update_24px),
                             iconBg = Color(0xFFE8F1FF),
                             iconTint = Color(0xFF2F6FED),
                             title = "检查更新与更多",
-                            subtitle = "版本更新、启动页、语言与开源信息",
                             badgeText = "v$appVersionName",
                             trailingIcon = vectorResource(Res.drawable.more_horiz_24px),
                             onClick = { onNavigate(Destination.MoreOptions) }
@@ -450,7 +436,7 @@ private fun ImportScheduleHeroCard(onClick: () -> Unit) {
                 else Modifier
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 18.dp)
+            .padding(horizontal = 18.dp, vertical = 15.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -458,34 +444,27 @@ private fun ImportScheduleHeroCard(onClick: () -> Unit) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(14.dp)),
+                    .size(40.dp)
+                    .background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = vectorResource(Res.drawable.download_24px),
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
 
             Spacer(modifier = Modifier.width(14.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "导入 / 更新课表",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = "昌吉学院教务一键导入，或从本地备份恢复",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.88f)
-                )
-            }
+            Text(
+                text = "导入 / 更新课表",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.weight(1f)
+            )
 
             Box(
                 modifier = Modifier
@@ -535,7 +514,6 @@ private fun SettingsActionRow(
     iconBg: Color,
     iconTint: Color,
     title: String,
-    subtitle: String,
     badgeText: String? = null,
     trailingIcon: ImageVector = vectorResource(Res.drawable.chevron_right_24px),
     onClick: () -> Unit
@@ -574,23 +552,15 @@ private fun SettingsActionRow(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
 
         if (badgeText != null) {
             Spacer(modifier = Modifier.width(8.dp))
@@ -629,7 +599,6 @@ private fun SettingsSwitchRow(
     iconBg: Color,
     iconTint: Color,
     title: String,
-    subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
@@ -648,7 +617,7 @@ private fun SettingsSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -667,19 +636,15 @@ private fun SettingsSwitchRow(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 8.dp)
+        )
 
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }

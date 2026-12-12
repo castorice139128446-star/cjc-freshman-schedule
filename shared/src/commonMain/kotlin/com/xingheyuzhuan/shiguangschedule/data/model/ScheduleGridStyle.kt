@@ -228,11 +228,11 @@ fun ScheduleGridStyleProto.toCompose(): ScheduleGridStyle {
         pageTextColorLong = this.page_text_color_long,
         courseTextColorLong = this.course_text_color_long,
 
-        // 7. 对齐与边框
+        // 7. 对齐与边框（统一固定使用节次模式，避免 24 小时模式将首屏落在凌晨空白段）
         textAlignCenterHorizontal = this.text_align_center_horizontal ?: d.textAlignCenterHorizontal,
         textAlignCenterVertical = this.text_align_center_vertical ?: d.textAlignCenterVertical,
         borderType = this.border_type ?: d.borderType,
-        scheduleMode = this.schedule_mode ?: d.scheduleMode,
+        scheduleMode = ScheduleModeProto.SECTION_MODE,
 
         // 8. 背景图路径映射
         backgroundImagePath = if (!this.background_image_path.isNullOrEmpty()) this.background_image_path else null

@@ -3,6 +3,7 @@ package com.xingheyuzhuan.shiguangschedule.ui.settings.themesettings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -163,13 +165,6 @@ fun ThemeSettingsScreen(
                             onReset = { viewModel.onCustomLightPrimaryChanged() }
                         )
                     }
-
-                    Text(
-                        text = stringResource(Res.string.theme_color_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
                 }
             }
         }
@@ -189,8 +184,9 @@ private fun ColorPickerItem(
 
     Surface(
         onClick = { showSheet = true },
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceColorAtElevation(1.dp)
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -274,17 +270,19 @@ private fun DynamicColorToggle(
 ) {
     Surface(
         onClick = { onEnabledChange(!enabled) },
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceColorAtElevation(1.dp)
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(Res.string.dynamic_color_title), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(Res.string.dynamic_color_desc), style = MaterialTheme.typography.bodySmall)
-            }
+            Text(
+                text = stringResource(Res.string.dynamic_color_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f)
+            )
             Switch(checked = enabled, onCheckedChange = onEnabledChange)
         }
     }

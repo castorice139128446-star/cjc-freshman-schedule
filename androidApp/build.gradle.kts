@@ -19,8 +19,8 @@ android {
         applicationId = "com.cjc.schedule"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 135
-        versionName = "10.0.0"
+        versionCode = 136
+        versionName = "10.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

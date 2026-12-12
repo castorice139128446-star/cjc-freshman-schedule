@@ -4,22 +4,22 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,7 +30,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,16 +44,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,10 +65,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.xingheyuzhuan.shiguangschedule.data.model.DualColor
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.BorderTypeProto
-import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleModeProto
 import com.xingheyuzhuan.shiguangschedule.tool.ColorSchemeCodec
 import com.xingheyuzhuan.shiguangschedule.ui.components.AdvancedColorPicker
 import com.xingheyuzhuan.shiguangschedule.ui.components.ColorPickerConfig
@@ -81,6 +79,8 @@ import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.ScheduleGridAct
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.ScheduleGridStyleComposed
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.ScheduleGridViewState
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.rememberScheduleGridState
+import com.xingheyuzhuan.shiguangschedule.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.delay
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.TimeZone
@@ -91,34 +91,23 @@ import kotlinx.datetime.todayIn
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import shiguangschedule.shared.generated.resources.Res
-import shiguangschedule.shared.generated.resources.action_add_color
 import shiguangschedule.shared.generated.resources.action_cancel
 import shiguangschedule.shared.generated.resources.action_confirm
 import shiguangschedule.shared.generated.resources.action_copy
 import shiguangschedule.shared.generated.resources.action_export_color_scheme
 import shiguangschedule.shared.generated.resources.action_import_color_scheme
-import shiguangschedule.shared.generated.resources.action_remove_color
 import shiguangschedule.shared.generated.resources.action_reset
-import shiguangschedule.shared.generated.resources.action_reset_style
-import shiguangschedule.shared.generated.resources.hint_color_count_and_edit
 import shiguangschedule.shared.generated.resources.border_type_dashed
 import shiguangschedule.shared.generated.resources.border_type_solid
 import shiguangschedule.shared.generated.resources.check_24px
-import shiguangschedule.shared.generated.resources.desc_wallpaper_set
-import shiguangschedule.shared.generated.resources.desc_wallpaper_unset
 import shiguangschedule.shared.generated.resources.dialog_msg_export_color_scheme
 import shiguangschedule.shared.generated.resources.dialog_msg_import_color_scheme
-import shiguangschedule.shared.generated.resources.dialog_reset_message
-import shiguangschedule.shared.generated.resources.dialog_reset_title
 import shiguangschedule.shared.generated.resources.dialog_title_export_color_scheme
 import shiguangschedule.shared.generated.resources.dialog_title_import_color_scheme
 import shiguangschedule.shared.generated.resources.error_color_scheme_bad_checksum
 import shiguangschedule.shared.generated.resources.error_color_scheme_bad_format
 import shiguangschedule.shared.generated.resources.error_color_scheme_empty
-import shiguangschedule.shared.generated.resources.toast_color_scheme_applied
-import shiguangschedule.shared.generated.resources.toast_color_scheme_copied
 import shiguangschedule.shared.generated.resources.format_week_display
-import shiguangschedule.shared.generated.resources.image_24px
 import shiguangschedule.shared.generated.resources.label_border_type
 import shiguangschedule.shared.generated.resources.label_corner_radius
 import shiguangschedule.shared.generated.resources.label_course_text_color
@@ -135,9 +124,7 @@ import shiguangschedule.shared.generated.resources.label_outer_padding
 import shiguangschedule.shared.generated.resources.label_page_text_color
 import shiguangschedule.shared.generated.resources.label_range
 import shiguangschedule.shared.generated.resources.label_remove_location_at
-import shiguangschedule.shared.generated.resources.label_schedule_mode_24h
 import shiguangschedule.shared.generated.resources.label_section_height
-import shiguangschedule.shared.generated.resources.label_show_start_time
 import shiguangschedule.shared.generated.resources.label_text_align_center_h
 import shiguangschedule.shared.generated.resources.label_text_align_center_v
 import shiguangschedule.shared.generated.resources.label_time_column_width
@@ -146,13 +133,8 @@ import shiguangschedule.shared.generated.resources.placeholder_input_value
 import shiguangschedule.shared.generated.resources.preview_dark_mode
 import shiguangschedule.shared.generated.resources.preview_light_mode
 import shiguangschedule.shared.generated.resources.refresh_24px
-import shiguangschedule.shared.generated.resources.status_not_set
-import shiguangschedule.shared.generated.resources.style_category_color_scheme
-import shiguangschedule.shared.generated.resources.style_category_course_block
-import shiguangschedule.shared.generated.resources.style_category_grid_size
-import shiguangschedule.shared.generated.resources.style_category_interface
-import shiguangschedule.shared.generated.resources.title_dark_color_pool
-import shiguangschedule.shared.generated.resources.title_light_color_pool
+import shiguangschedule.shared.generated.resources.toast_color_scheme_applied
+import shiguangschedule.shared.generated.resources.toast_color_scheme_copied
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 
@@ -163,150 +145,341 @@ fun SettingsListContent(
     onWallpaperClick: () -> Unit,
     onPick: (isDark: Boolean, index: Int) -> Unit
 ) {
-    var showResetDialog by remember { mutableStateOf(false) }
-
-    if (showResetDialog) {
-        AlertDialog(
-            onDismissRequest = { showResetDialog = false },
-            title = { Text(stringResource(Res.string.dialog_reset_title)) },
-            text = { Text(stringResource(Res.string.dialog_reset_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.resetStyleSettings()
-                    showResetDialog = false
-                }) { Text(stringResource(Res.string.action_confirm), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) { Text(stringResource(Res.string.action_cancel)) }
-            }
-        )
-    }
+    // 3 个紧凑分页标签：默认首屏就是「配色」，告别冗长滚动
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = listOf("配色", "外观", "显示")
+    val isCurrentDark = LocalIsDarkTheme.current
+    var editingDarkPool by remember(isCurrentDark) { mutableStateOf(isCurrentDark) }
 
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
     ) {
-        OutlinedButton(
-            onClick = { showResetDialog = true },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+        // 顶部 3 段式紧凑分页胶囊
+        StyleSegmentedTabs(
+            tabs = tabs,
+            selectedIndex = selectedTab,
+            onSelect = { selectedTab = it },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(stringResource(Res.string.action_reset_style))
-        }
+            when (selectedTab) {
+                0 -> {
+                    // ── 分页 1：配色（置顶核心，一眼看全 10 种色块）──
+                    StyleCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            // 浅色 / 深色色池双切胶囊
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                listOf(false to "浅色配色", true to "深色配色").forEach { (isDark, title) ->
+                                    val active = editingDarkPool == isDark
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                if (active) MaterialTheme.colorScheme.primary
+                                                else Color.Transparent
+                                            )
+                                            .clickable { editingDarkPool = isDark }
+                                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = title,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (active) MaterialTheme.colorScheme.onPrimary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
 
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            // 紧凑增减色槽按钮（- / 数量 / +）
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                CompactCircleActionButton(
+                                    text = "−",
+                                    enabled = currentStyle.courseColorMaps.size > 1,
+                                    onClick = { viewModel.removeLastColorSlot() }
+                                )
+                                Text(
+                                    text = "${currentStyle.courseColorMaps.size}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                CompactCircleActionButton(
+                                    text = "+",
+                                    enabled = true,
+                                    onClick = { viewModel.appendColorSlot() }
+                                )
+                            }
+                        }
 
-        Text(stringResource(Res.string.style_category_interface), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        WallpaperItem(
-            path = currentStyle.backgroundImagePath,
-            onClick = onWallpaperClick,
-            onLongClick = { viewModel.removeWallpaper() }
-        )
-        StyleSwitchItem(
-            label = stringResource(Res.string.label_schedule_mode_24h),
-            checked = currentStyle.scheduleMode == ScheduleModeProto.TIME_24H_MODE
-        ) { isChecked ->
-            val targetMode = if (isChecked) {
-                ScheduleModeProto.TIME_24H_MODE
-            } else {
-                ScheduleModeProto.SECTION_MODE
+                        Spacer(Modifier.height(12.dp))
+
+                        // 5 列网格一眼看全所有色块，不用左右滑
+                        ColorPoolGrid(
+                            isDarkSection = editingDarkPool,
+                            colors = currentStyle.courseColorMaps.map {
+                                if (editingDarkPool) it.dark else it.light
+                            },
+                            onEditColor = { index -> onPick(editingDarkPool, index) }
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        ColorSchemeShareSection(
+                            colors = currentStyle.courseColorMaps,
+                            onApply = { viewModel.applyColorScheme(it) }
+                        )
+                    }
+
+                    // 壁纸与文字颜色卡（单行极简）
+                    StyleCard {
+                        WallpaperRow(
+                            path = currentStyle.backgroundImagePath,
+                            onPick = onWallpaperClick,
+                            onRemove = { viewModel.removeWallpaper() }
+                        )
+                        StyleCardDivider()
+                        ColorPickerItem(
+                            label = stringResource(Res.string.label_page_text_color),
+                            currentColor = currentStyle.pageTextColor,
+                            onColorChanged = { viewModel.updatePageTextColor(it) },
+                            onReset = { viewModel.updatePageTextColor(null) }
+                        )
+                        StyleCardDivider()
+                        ColorPickerItem(
+                            label = stringResource(Res.string.label_course_text_color),
+                            currentColor = currentStyle.courseTextColor,
+                            onColorChanged = { viewModel.updateCourseTextColor(it) },
+                            onReset = { viewModel.updateCourseTextColor(null) }
+                        )
+                    }
+                }
+
+                1 -> {
+                    // ── 分页 2：外观（课块样式与尺寸）──
+                    StyleCard {
+                        BorderTypeSelector(currentStyle.borderType) { viewModel.updateBorderType(it) }
+                        Spacer(Modifier.height(12.dp))
+                        StyleSliderItem(stringResource(Res.string.label_corner_radius), currentStyle.courseBlockCornerRadius.value, 0f..24f, 1f) { viewModel.updateCornerRadius(it) }
+                        Spacer(Modifier.height(8.dp))
+                        StyleSliderItem(stringResource(Res.string.label_opacity), currentStyle.courseBlockAlpha, 0.1f..1f, 0.05f) { viewModel.updateAlpha(it) }
+                        Spacer(Modifier.height(8.dp))
+                        StyleSliderItem(stringResource(Res.string.label_font_scale), currentStyle.fontScale, 0.5f..2.0f, 0.1f) { viewModel.updateCourseBlockFontScale(it) }
+                        Spacer(Modifier.height(8.dp))
+                        StyleSliderItem(stringResource(Res.string.label_section_height), currentStyle.sectionHeight.value, 40f..120f) { viewModel.updateSectionHeight(it) }
+                    }
+
+                    StyleCard {
+                        StyleSliderItem(stringResource(Res.string.label_time_column_width), currentStyle.timeColumnWidth.value, 20f..80f) { viewModel.updateTimeColumnWidth(it) }
+                        Spacer(Modifier.height(8.dp))
+                        StyleSliderItem(stringResource(Res.string.label_day_header_height), currentStyle.dayHeaderHeight.value, 30f..80f) { viewModel.updateDayHeaderHeight(it) }
+                        Spacer(Modifier.height(8.dp))
+                        StyleSliderItem(stringResource(Res.string.label_inner_padding), currentStyle.courseBlockInnerPadding.value, 0f..12f, 1f) { viewModel.updateInnerPadding(it) }
+                        Spacer(Modifier.height(8.dp))
+                        StyleSliderItem(stringResource(Res.string.label_outer_padding), currentStyle.courseBlockOuterPadding.value, 0f..8f, 1f) { viewModel.updateOuterPadding(it) }
+                    }
+                }
+
+                2 -> {
+                    // ── 分页 3：显示（纯有效单行开关，已移除 24 小时模式与无效开关）──
+                    StyleCard {
+                        StyleSwitchItem(stringResource(Res.string.label_hide_grid_lines), currentStyle.hideGridLines) { viewModel.updateHideGridLines(it) }
+                        StyleCardDivider()
+                        StyleSwitchItem(stringResource(Res.string.label_hide_section_time), currentStyle.hideSectionTime) { viewModel.updateHideSectionTime(it) }
+                        StyleCardDivider()
+                        StyleSwitchItem(stringResource(Res.string.label_hide_date_under_day), currentStyle.hideDateUnderDay) { viewModel.updateHideDateUnderDay(it) }
+                        StyleCardDivider()
+                        StyleSwitchItem(stringResource(Res.string.label_hide_location), currentStyle.hideLocation) { viewModel.updateHideLocation(it) }
+                        StyleCardDivider()
+                        StyleSwitchItem(stringResource(Res.string.label_remove_location_at), currentStyle.removeLocationAt) { viewModel.updateRemoveLocationAt(it) }
+                        StyleCardDivider()
+                        StyleSwitchItem(stringResource(Res.string.label_text_align_center_h), currentStyle.textAlignCenterHorizontal) { viewModel.updateTextAlignCenterHorizontal(it) }
+                        StyleCardDivider()
+                        StyleSwitchItem(stringResource(Res.string.label_text_align_center_v), currentStyle.textAlignCenterVertical) { viewModel.updateTextAlignCenterVertical(it) }
+                    }
+                }
             }
-            viewModel.updateScheduleMode(targetMode)
         }
-        StyleSwitchItem(stringResource(Res.string.label_hide_section_time), currentStyle.hideSectionTime) { viewModel.updateHideSectionTime(it) }
-        StyleSwitchItem(stringResource(Res.string.label_hide_date_under_day), currentStyle.hideDateUnderDay) { viewModel.updateHideDateUnderDay(it) }
-        StyleSwitchItem(label = stringResource(Res.string.label_hide_grid_lines), checked = currentStyle.hideGridLines) { viewModel.updateHideGridLines(it) }
-        ColorPickerItem(
-            label = stringResource(Res.string.label_page_text_color),
-            currentColor = currentStyle.pageTextColor,
-            onColorChanged = { viewModel.updatePageTextColor(it) },
-            onReset = { viewModel.updatePageTextColor(null) }
-        )
+    }
+}
 
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-        Text(stringResource(Res.string.style_category_grid_size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        StyleSliderItem(stringResource(Res.string.label_section_height), currentStyle.sectionHeight.value, 40f..120f) { viewModel.updateSectionHeight(it) }
-        StyleSliderItem(stringResource(Res.string.label_time_column_width), currentStyle.timeColumnWidth.value, 20f..80f) { viewModel.updateTimeColumnWidth(it) }
-        StyleSliderItem(stringResource(Res.string.label_day_header_height), currentStyle.dayHeaderHeight.value, 30f..80f) { viewModel.updateDayHeaderHeight(it) }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-        Text(stringResource(Res.string.style_category_course_block), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        ColorPickerItem(
-            label = stringResource(Res.string.label_course_text_color),
-            currentColor = currentStyle.courseTextColor,
-            onColorChanged = { viewModel.updateCourseTextColor(it) },
-            onReset = { viewModel.updateCourseTextColor(null) }
-        )
-        StyleSwitchItem(stringResource(Res.string.label_show_start_time), currentStyle.showStartTime) { viewModel.updateShowStartTime(it) }
-        StyleSwitchItem(stringResource(Res.string.label_hide_location), currentStyle.hideLocation) { viewModel.updateHideLocation(it) }
-        // 课表固定不显示任课教师（详情点击后可见），故不提供该开关
-        StyleSwitchItem(stringResource(Res.string.label_remove_location_at), currentStyle.removeLocationAt) { viewModel.updateRemoveLocationAt(it) }
-        StyleSwitchItem(stringResource(Res.string.label_text_align_center_h), currentStyle.textAlignCenterHorizontal) { viewModel.updateTextAlignCenterHorizontal(it) }
-        StyleSwitchItem(stringResource(Res.string.label_text_align_center_v), currentStyle.textAlignCenterVertical) { viewModel.updateTextAlignCenterVertical(it) }
-        BorderTypeSelector(currentStyle.borderType) { viewModel.updateBorderType(it) }
-
-        StyleSliderItem(stringResource(Res.string.label_font_scale), currentStyle.fontScale, 0.5f..2.0f, 0.1f) { viewModel.updateCourseBlockFontScale(it) }
-        StyleSliderItem(stringResource(Res.string.label_corner_radius), currentStyle.courseBlockCornerRadius.value, 0f..24f, 1f) { viewModel.updateCornerRadius(it) }
-        StyleSliderItem(stringResource(Res.string.label_inner_padding), currentStyle.courseBlockInnerPadding.value, 0f..12f, 1f) { viewModel.updateInnerPadding(it) }
-        StyleSliderItem(stringResource(Res.string.label_outer_padding), currentStyle.courseBlockOuterPadding.value, 0f..8f, 1f) { viewModel.updateOuterPadding(it) }
-        StyleSliderItem(stringResource(Res.string.label_opacity), currentStyle.courseBlockAlpha, 0.1f..1f, 0.05f) { viewModel.updateAlpha(it) }
-
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-        Text(stringResource(Res.string.style_category_color_scheme), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-
-        // 增加 / 删除颜色槽位：点色块可细调颜色，这里负责增减数量
+@Composable
+private fun StyleSegmentedTabs(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.fillMaxWidth().padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            OutlinedButton(
-                onClick = { viewModel.appendColorSlot() },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(stringResource(Res.string.action_add_color))
-            }
-            OutlinedButton(
-                onClick = { viewModel.removeLastColorSlot() },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(stringResource(Res.string.action_remove_color))
+            tabs.forEachIndexed { index, title ->
+                val selected = index == selectedIndex
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.surfaceContainerLowest
+                            else Color.Transparent
+                        )
+                        .clickable { onSelect(index) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun StyleCard(
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun StyleCardDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(vertical = 2.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    )
+}
+
+@Composable
+private fun CompactCircleActionButton(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(
+                if (enabled) MaterialTheme.colorScheme.surfaceContainer
+                else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.4f)
+            )
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
         Text(
-            text = stringResource(
-                Res.string.hint_color_count_and_edit,
-                currentStyle.courseColorMaps.size
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+            text = text,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
         )
+    }
+}
 
-        ColorSchemeSection(
-            title = stringResource(Res.string.title_light_color_pool),
-            bgColor = lightColorScheme().surfaceContainerLow,
-            isDarkSection = false,
-            colors = currentStyle.courseColorMaps.map { it.light },
-            onEditColor = { onPick(false, it) }
-        )
+@Composable
+private fun ColorPoolGrid(
+    isDarkSection: Boolean,
+    colors: List<Color>,
+    onEditColor: (Int) -> Unit
+) {
+    val bgColor = if (isDarkSection) Color(0xFF0E1525) else Color(0xFFF6F8FC)
+    val labelColor = if (isDarkSection) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val swatchBorder = if (isDarkSection) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)
+    val rows = colors.chunked(5)
 
-        ColorSchemeSection(
-            title = stringResource(Res.string.title_dark_color_pool),
-            bgColor = darkColorScheme().surfaceContainerLow,
-            isDarkSection = true,
-            colors = currentStyle.courseColorMaps.map { it.dark },
-            onEditColor = { onPick( true, it) }
-        )
-
-        ColorSchemeShareSection(
-            colors = currentStyle.courseColorMaps,
-            onApply = { viewModel.applyColorScheme(it) }
-        )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(bgColor)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        rows.forEachIndexed { rowIndex, rowColors ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rowColors.forEachIndexed { colIndex, color ->
+                    val globalIndex = rowIndex * 5 + colIndex
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onEditColor(globalIndex) }
+                            .padding(vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                                .border(1.dp, swatchBorder, CircleShape)
+                        )
+                        Text(
+                            text = "${globalIndex + 1}",
+                            fontSize = 11.sp,
+                            color = labelColor,
+                            modifier = Modifier.padding(top = 3.dp)
+                        )
+                    }
+                }
+                repeat(5 - rowColors.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
     }
 }
 
@@ -320,7 +493,6 @@ fun ColorSchemeShareSection(
 ) {
     val clipboard = LocalClipboardManager.current
 
-    // 预先取出所有文案：Compose Multiplatform 用 stringResource，不能用 Context.getString
     val labelExport = stringResource(Res.string.action_export_color_scheme)
     val labelImport = stringResource(Res.string.action_import_color_scheme)
     val labelCopy = stringResource(Res.string.action_copy)
@@ -334,7 +506,6 @@ fun ColorSchemeShareSection(
     val errEmpty = stringResource(Res.string.error_color_scheme_empty)
     val errBadFormat = stringResource(Res.string.error_color_scheme_bad_format)
     val errBadChecksum = stringResource(Res.string.error_color_scheme_bad_checksum)
-    // 带占位符的文案：运行时再替换数量，避免在点击回调里调用 stringResource
     val appliedTemplate = stringResource(Res.string.toast_color_scheme_applied, 0)
 
     var showExport by remember { mutableStateOf(false) }
@@ -345,17 +516,17 @@ fun ColorSchemeShareSection(
 
     val exportedCode = remember(colors) { ColorSchemeCodec.encode(colors) }
 
-    Spacer(Modifier.height(12.dp))
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         OutlinedButton(
             onClick = { showExport = true },
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
-            Text(labelExport)
+            Text(labelExport, fontSize = 13.sp, maxLines = 1)
         }
         OutlinedButton(
             onClick = {
@@ -363,27 +534,39 @@ fun ColorSchemeShareSection(
                 importError = null
                 showImport = true
             },
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
-            Text(labelImport)
+            Text(labelImport, fontSize = 13.sp, maxLines = 1)
         }
     }
 
-    // 导出弹窗
+    if (toastMessage != null) {
+        LaunchedEffect(toastMessage) {
+            delay(2500)
+            toastMessage = null
+        }
+        Text(
+            text = toastMessage!!,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+    }
+
     if (showExport) {
         AlertDialog(
             onDismissRequest = { showExport = false },
             title = { Text(titleExport) },
             text = {
-                Column {
-                    Text(text = msgExport, style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(msgExport, style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
                         value = exportedCode,
                         onValueChange = {},
                         readOnly = true,
-                        maxLines = 5,
-                        textStyle = MaterialTheme.typography.bodySmall,
+                        maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -401,34 +584,25 @@ fun ColorSchemeShareSection(
         )
     }
 
-    // 导入弹窗
     if (showImport) {
         AlertDialog(
             onDismissRequest = { showImport = false },
             title = { Text(titleImport) },
             text = {
-                Column {
-                    Text(text = msgImport, style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(msgImport, style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
                         value = importText,
                         onValueChange = {
                             importText = it
                             importError = null
                         },
-                        placeholder = { Text("LDCS1-…") },
-                        maxLines = 5,
+                        maxLines = 4,
                         isError = importError != null,
-                        textStyle = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    importError?.let {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = it,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                    importError?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
             },
@@ -437,13 +611,9 @@ fun ColorSchemeShareSection(
                     when (val result = ColorSchemeCodec.decode(importText)) {
                         is ColorSchemeCodec.DecodeResult.Success -> {
                             onApply(result.colors)
-                            toastMessage = appliedTemplate.replace(
-                                "%1\$d",
-                                result.colors.size.toString()
-                            )
+                            toastMessage = appliedTemplate.replace("0", result.colors.size.toString())
                             showImport = false
                         }
-
                         ColorSchemeCodec.DecodeResult.Empty -> importError = errEmpty
                         ColorSchemeCodec.DecodeResult.BadFormat -> importError = errBadFormat
                         ColorSchemeCodec.DecodeResult.BadChecksum -> importError = errBadChecksum
@@ -456,19 +626,43 @@ fun ColorSchemeShareSection(
             }
         )
     }
+}
 
-    // 轻量提示（避免依赖 Android 的 Toast，跨平台一致）
-    toastMessage?.let { msg ->
-        LaunchedEffect(msg) {
-            delay(1800)
-            toastMessage = null
-        }
-        Spacer(Modifier.height(6.dp))
+@Composable
+private fun WallpaperRow(
+    path: String,
+    onPick: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val hasWallpaper = path.isNotEmpty()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onPick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(
-            text = msg,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary
+            text = stringResource(Res.string.label_wallpaper),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
         )
+        if (hasWallpaper) {
+            TextButton(onClick = onRemove) {
+                Text("清除", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            }
+            TextButton(onClick = onPick) {
+                Text("更换", fontSize = 13.sp)
+            }
+        } else {
+            Text(
+                text = "未设置",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -484,15 +678,27 @@ fun BorderTypeSelector(
     )
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(Res.string.label_border_type), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 8.dp))
+        Text(
+            text = stringResource(Res.string.label_border_type),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
         Row(
-            modifier = Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer),
             verticalAlignment = Alignment.CenterVertically
         ) {
             types.forEach { (type, label) ->
                 val isSelected = currentType == type
                 Box(
-                    modifier = Modifier.weight(1f).fillMaxHeight()
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(3.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
                         .clickable { onTypeChange(type) },
@@ -501,6 +707,7 @@ fun BorderTypeSelector(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -510,33 +717,16 @@ fun BorderTypeSelector(
 }
 
 @Composable
-fun ColorSchemeSection(
-    title: String,
-    bgColor: Color,
-    isDarkSection: Boolean,
-    colors: List<Color>,
-    onEditColor: (Int) -> Unit
-) {
-    val contentColor = if (isDarkSection) Color.White else Color.Black
-
-    Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(bgColor).padding(16.dp)) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = contentColor)
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            colors.forEachIndexed { index, color ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(color).clickable { onEditColor(index) })
-                    Text("${index + 1}", style = MaterialTheme.typography.labelSmall, color = contentColor.copy(0.6f), modifier = Modifier.padding(top = 4.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun ColorPreviewBox(color: Color, isLightModeUI: Boolean) {
-    Box(modifier = Modifier.fillMaxWidth().height(100.dp).padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).background(color), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(color),
+        contentAlignment = Alignment.Center
+    ) {
         Text(
             text = if (isLightModeUI) stringResource(Res.string.preview_light_mode) else stringResource(Res.string.preview_dark_mode),
             textAlign = TextAlign.Center,
@@ -625,10 +815,7 @@ fun ScheduleGridContent(
                     flingBehavior = ScrollableDefaults.flingBehavior()
                 )
                 .pointerInput(Unit) {
-                    detectTapGestures(
-                        onLongPress = {},
-                        onTap = {}
-                    )
+                    detectTapGestures(onLongPress = {}, onTap = {})
                 }
         )
     }
@@ -724,17 +911,18 @@ fun StyleSliderItem(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
                     .clickable { showDialog = true }
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = formatValue(value),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -744,7 +932,7 @@ fun StyleSliderItem(
             onValueChange = onValueChange,
             valueRange = range,
             steps = if (steps > 0) steps else 0,
-            modifier = Modifier.height(32.dp),
+            modifier = Modifier.height(30.dp),
             thumb = {
                 Surface(
                     modifier = Modifier.size(16.dp),
@@ -756,14 +944,18 @@ fun StyleSliderItem(
             },
             track = { sliderState ->
                 Box(
-                    modifier = Modifier.fillMaxWidth().height(22.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     SliderDefaults.Track(
                         sliderState = sliderState,
-                        modifier = Modifier.fillMaxWidth().height(22.dp),
+                        modifier = Modifier.fillMaxWidth().height(14.dp),
                         colors = SliderDefaults.colors(
-                            activeTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
                             inactiveTrackColor = Color.Transparent
                         ),
                         thumbTrackGapSize = 0.dp,
@@ -782,49 +974,25 @@ fun StyleSwitchItem(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             thumbContent = if (checked) {
                 { Icon(modifier = Modifier.size(SwitchDefaults.IconSize), imageVector = vectorResource(Res.drawable.check_24px), contentDescription = null) }
             } else null
-        )
-    }
-}
-
-@Composable
-fun WallpaperItem(
-    path: String,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
-) {
-    val hasWallpaper = path.isNotEmpty()
-
-    Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(stringResource(Res.string.label_wallpaper), style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = if (hasWallpaper) stringResource(Res.string.desc_wallpaper_set)
-                else stringResource(Res.string.desc_wallpaper_unset),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (hasWallpaper) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Icon(
-            imageVector = vectorResource(Res.drawable.image_24px),
-            contentDescription = null,
-            tint = if (hasWallpaper) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
         )
     }
 }
@@ -843,27 +1011,31 @@ fun ColorPickerItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
             .clickable { showSheet = true }
-            .padding(vertical = 12.dp),
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
 
         if (currentColor != null) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(26.dp)
                     .clip(CircleShape)
                     .background(currentColor)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), CircleShape)
             )
         } else {
             Text(
-                text = stringResource(Res.string.status_not_set),
+                text = "默认",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

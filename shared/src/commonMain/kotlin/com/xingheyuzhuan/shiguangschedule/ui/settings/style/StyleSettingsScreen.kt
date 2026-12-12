@@ -6,28 +6,26 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,14 +35,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xingheyuzhuan.shiguangschedule.tool.FileManagerCallbacks
@@ -57,8 +53,11 @@ import org.jetbrains.compose.resources.vectorResource
 import org.koin.compose.viewmodel.koinViewModel
 import shiguangschedule.shared.generated.resources.Res
 import shiguangschedule.shared.generated.resources.a11y_back
+import shiguangschedule.shared.generated.resources.action_cancel
+import shiguangschedule.shared.generated.resources.action_confirm
 import shiguangschedule.shared.generated.resources.arrow_back_24px
-import shiguangschedule.shared.generated.resources.item_personalization
+import shiguangschedule.shared.generated.resources.dialog_reset_message
+import shiguangschedule.shared.generated.resources.dialog_reset_title
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,17 +74,13 @@ fun StyleSettingsScreen(
     var showColorPicker by remember { mutableStateOf(false) }
     var isDarkTarget by remember { mutableStateOf(false) }
     var selectedColorIndex by remember { mutableIntStateOf(0) }
+    var showResetDialog by remember { mutableStateOf(false) }
 
     val sheetState = rememberModalBottomSheetState()
 
     var loadedBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var showCropper by remember { mutableStateOf(false) }
 
-    // 获取底部系统导航栏高度及 Card 背景颜色
-    val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val cardContainerColor = CardDefaults.cardColors().containerColor
-
-    // 1. 对接全局统一的平台资源管理器
     val fileManager = rememberFileManager(
         callbacks = FileManagerCallbacks(
             onImagePicked = { bitmap ->
@@ -97,7 +92,6 @@ fun StyleSettingsScreen(
         )
     )
 
-    // 2. 挂载裁切组件（内部自动判断当前平台是否需要展示裁切 UI 或静默处理）
     if (showCropper && loadedBitmap != null) {
         val screenAspectRatio = if (containerSize.height > 0) {
             containerSize.width.toFloat() / containerSize.height.toFloat()
@@ -109,7 +103,6 @@ fun StyleSettingsScreen(
             imageBitmap = loadedBitmap,
             aspectRatio = screenAspectRatio,
             onCropConfirmed = { bytes ->
-                // ImageCropper 已直接输出压缩好的 ByteArray，直接存入 ViewModel
                 viewModel.saveCroppedWallpaper(bytes)
                 showCropper = false
                 loadedBitmap = null
@@ -121,15 +114,58 @@ fun StyleSettingsScreen(
         )
     }
 
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = { Text(stringResource(Res.string.dialog_reset_title)) },
+            text = { Text(stringResource(Res.string.dialog_reset_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.resetStyleSettings()
+                    showResetDialog = false
+                }) {
+                    Text(stringResource(Res.string.action_confirm), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) {
+                    Text(stringResource(Res.string.action_cancel))
+                }
+            }
+        )
+    }
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(text = stringResource(Res.string.item_personalization), style = MaterialTheme.typography.titleLarge) },
+                title = {
+                    Text(
+                        text = "外观与配色",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(vectorResource(Res.drawable.arrow_back_24px), contentDescription = stringResource(Res.string.a11y_back))
+                        Icon(
+                            vectorResource(Res.drawable.arrow_back_24px),
+                            contentDescription = stringResource(Res.string.a11y_back)
+                        )
                     }
-                }
+                },
+                actions = {
+                    TextButton(onClick = { showResetDialog = true }) {
+                        Text(
+                            text = "重置",
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
             )
         }
     ) { paddingValues ->
@@ -141,7 +177,7 @@ fun StyleSettingsScreen(
                 val windowWidthDp = with(density) { containerSize.width.toDp() }
                 Box(
                     modifier = modifier
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                        .background(MaterialTheme.colorScheme.background)
                         .horizontalScroll(rememberScrollState())
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
@@ -159,17 +195,17 @@ fun StyleSettingsScreen(
 
             if (isLandscape) {
                 Row(modifier = contentModifier) {
-                    previewContent(Modifier.fillMaxHeight().weight(0.4f))
-                    Card(
-                        modifier = Modifier.fillMaxHeight().weight(0.6f),
-                        shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
+                    previewContent(Modifier.fillMaxHeight().weight(0.42f))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .weight(0.58f)
+                            .background(MaterialTheme.colorScheme.background)
                     ) {
                         SettingsListContent(
                             currentStyle = currentStyle,
                             viewModel = viewModel,
-                            onWallpaperClick = {
-                                fileManager.pickImage()
-                            }
+                            onWallpaperClick = { fileManager.pickImage() }
                         ) { isDark, idx ->
                             isDarkTarget = isDark
                             selectedColorIndex = idx
@@ -179,30 +215,21 @@ fun StyleSettingsScreen(
                 }
             } else {
                 Column(modifier = contentModifier) {
-                    previewContent(Modifier.fillMaxWidth().weight(0.45f))
-                    Card(
+                    previewContent(Modifier.fillMaxWidth().weight(0.39f))
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                    )
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(0.55f)
-                            .drawWithContent {
-                                drawContent()
-                                val navBarPx = navigationBarHeight.toPx()
-                                if (navBarPx > 0) {
-                                    drawRect(
-                                        color = cardContainerColor,
-                                        topLeft = Offset(0f, size.height),
-                                        size = Size(size.width, navBarPx)
-                                    )
-                                }
-                            },
-                        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                            .weight(0.61f)
+                            .background(MaterialTheme.colorScheme.background)
                     ) {
                         SettingsListContent(
                             currentStyle = currentStyle,
                             viewModel = viewModel,
-                            onWallpaperClick = {
-                                fileManager.pickImage()
-                            }
+                            onWallpaperClick = { fileManager.pickImage() }
                         ) { isDark, idx ->
                             isDarkTarget = isDark
                             selectedColorIndex = idx
