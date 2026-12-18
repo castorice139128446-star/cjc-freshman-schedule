@@ -2,6 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.ui.today
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -32,7 +34,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,17 +65,13 @@ import org.jetbrains.compose.resources.vectorResource
 import org.koin.compose.viewmodel.koinViewModel
 import shiguangschedule.shared.generated.resources.Res
 import shiguangschedule.shared.generated.resources.calendar_today_24px
-import shiguangschedule.shared.generated.resources.course_position_prefix
-import shiguangschedule.shared.generated.resources.course_teacher_prefix
 import shiguangschedule.shared.generated.resources.date_format_year_month_day
 import shiguangschedule.shared.generated.resources.label_remark
 import shiguangschedule.shared.generated.resources.location_on_24px
 import shiguangschedule.shared.generated.resources.person_24px
 import shiguangschedule.shared.generated.resources.status_semester_ended
-import shiguangschedule.shared.generated.resources.text_no_courses_today
 import shiguangschedule.shared.generated.resources.title_current_week
 import shiguangschedule.shared.generated.resources.title_semester_not_set
-import shiguangschedule.shared.generated.resources.title_today_schedule
 import shiguangschedule.shared.generated.resources.title_vacation_until_start
 import shiguangschedule.shared.generated.resources.week_days_full_names
 
@@ -89,16 +90,16 @@ fun TodayScheduleScreen(
     val uiState by viewModel.uiState.collectAsState()
     val gridStyle by viewModel.gridStyle.collectAsState()
     val isDark = LocalIsDarkTheme.current
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = 今日, 1 = 明日
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
-                    Text(
-                        text = stringResource(Res.string.title_today_schedule),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                    TodayTomorrowSegmentedToggle(
+                        selectedTab = selectedTab,
+                        onSelectTab = { selectedTab = it }
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -116,7 +117,34 @@ fun TodayScheduleScreen(
                 is TodayUiState.Loading -> Unit
                 is TodayUiState.Success -> {
                     val now by viewModel.now.collectAsState()
-                    TodayContent(state, gridStyle, isDark, now.time)
+                    val todaySnapshot = remember(state) {
+                        DayScheduleSnapshot(
+                            date = state.today,
+                            courses = state.courses,
+                            weekIndex = state.weekIndex,
+                            status = state.status,
+                            isHoliday = state.isHoliday,
+                            emptyReason = state.emptyReason,
+                            startDate = state.startDate,
+                            totalWeeks = state.totalWeeks,
+                            firstDayOfWeek = state.firstDayOfWeek
+                        )
+                    }
+                    val activeSnapshot = if (selectedTab == 1 && state.tomorrow != null) {
+                        state.tomorrow
+                    } else {
+                        todaySnapshot
+                    }
+                    val isViewingToday = selectedTab == 0 || state.tomorrow == null
+                    TodayContent(
+                        snapshot = activeSnapshot,
+                        tomorrowPreview = if (isViewingToday) state.tomorrow else null,
+                        isViewingToday = isViewingToday,
+                        gridStyle = gridStyle,
+                        isDark = isDark,
+                        currentTime = now.time,
+                        onOpenSettings = { onNavigate(Destination.Settings) }
+                    )
                 }
             }
         }
@@ -124,26 +152,84 @@ fun TodayScheduleScreen(
 }
 
 @Composable
-fun TodayContent(
-    state: TodayUiState.Success,
+private fun TodayTomorrowSegmentedToggle(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit
+) {
+    val labels = listOf("今日", "明日")
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+    ) {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            labels.forEachIndexed { index, label ->
+                val selected = selectedTab == index
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onSelectTab(index) },
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
+                    shadowElevation = if (selected) 1.dp else 0.dp
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayContent(
+    snapshot: DayScheduleSnapshot,
+    tomorrowPreview: DayScheduleSnapshot?,
+    isViewingToday: Boolean,
     gridStyle: ScheduleGridStyle,
     isDark: Boolean,
     currentTime: LocalTime,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val targetScrollIndex = remember(state.courses, currentTime) {
-        val firstActiveIndex = state.courses.indexOfFirst { model ->
-            try {
-                LocalTime.parse(model.endTime ?: DEFAULT_TIME_ZERO) > currentTime
-            } catch (e: Exception) {
-                true
-            }
+    val allTodayFinished = remember(snapshot.courses, currentTime, isViewingToday) {
+        isViewingToday && snapshot.courses.isNotEmpty() && snapshot.courses.all { model ->
+            val end = runCatching { LocalTime.parse(model.endTime ?: DEFAULT_TIME_ZERO) }.getOrNull()
+            end != null && end <= currentTime
         }
+    }
 
-        if (firstActiveIndex == -1) {
-            (state.courses.size - 1).coerceAtLeast(0)
+    val shouldShowTomorrowPreview = isViewingToday &&
+        tomorrowPreview != null &&
+        tomorrowPreview.courses.isNotEmpty() &&
+        (snapshot.courses.isEmpty() || allTodayFinished) &&
+        snapshot.emptyReason != TodayEmptyReason.NoSemesterConfig
+
+    val targetScrollIndex = remember(snapshot.courses, currentTime, isViewingToday) {
+        if (!isViewingToday || snapshot.courses.isEmpty()) {
+            0
         } else {
-            firstActiveIndex
+            val firstActiveIndex = snapshot.courses.indexOfFirst { model ->
+                try {
+                    LocalTime.parse(model.endTime ?: DEFAULT_TIME_ZERO) > currentTime
+                } catch (_: Exception) {
+                    true
+                }
+            }
+            if (firstActiveIndex == -1) {
+                (snapshot.courses.size - 1).coerceAtLeast(0)
+            } else {
+                firstActiveIndex
+            }
         }
     }
 
@@ -158,44 +244,52 @@ fun TodayContent(
     ) {
         val weekDays = stringArrayResource(Res.array.week_days_full_names)
 
-        val year = state.today.year.toString()
-        val month = state.today.month.number.toString()
-        val day = state.today.day.toString()
+        val year = snapshot.date.year.toString()
+        val month = snapshot.date.month.number.toString()
+        val day = snapshot.date.day.toString()
 
         val formattedDate = stringResource(Res.string.date_format_year_month_day, year, month, day)
 
-        val dateStr = remember(state.today, weekDays, formattedDate) {
-            val weekDayName = weekDays.getOrNull(state.today.dayOfWeek.isoDayNumber - 1).orEmpty()
+        val dateStr = remember(snapshot.date, weekDays, formattedDate) {
+            val weekDayName = weekDays.getOrNull(snapshot.date.dayOfWeek.isoDayNumber - 1).orEmpty()
             "$formattedDate · $weekDayName"
         }
 
-        val subTitle = when (state.status) {
-            TodayStatus.NoSemesterConfig -> stringResource(Res.string.title_semester_not_set)
+        val subTitle = when {
+            snapshot.status == TodayStatus.NoSemesterConfig -> stringResource(Res.string.title_semester_not_set)
 
-            TodayStatus.Vacation -> {
-                val days = if (state.startDate != null) {
-                    state.today.daysUntil(state.startDate).toString()
+            snapshot.status == TodayStatus.Vacation -> {
+                val days = if (snapshot.startDate != null) {
+                    snapshot.date.daysUntil(snapshot.startDate).coerceAtLeast(0).toString()
                 } else DEFAULT_DAYS_ZERO
                 stringResource(Res.string.title_vacation_until_start, days)
             }
 
-            TodayStatus.SemesterEnded -> {
-                val overdueDays = if (state.startDate != null) {
-                    val targetDayOfWeek = DayOfWeek(state.firstDayOfWeek)
-                    val daysShift = (state.startDate.dayOfWeek.ordinal - targetDayOfWeek.ordinal + 7) % 7
-                    val firstWeekStart = LocalDate.fromEpochDays(state.startDate.toEpochDays() - daysShift)
+            snapshot.status == TodayStatus.SemesterEnded -> {
+                val overdueDays = if (snapshot.startDate != null) {
+                    val targetDayOfWeek = DayOfWeek(snapshot.firstDayOfWeek)
+                    val daysShift = (snapshot.startDate.dayOfWeek.ordinal - targetDayOfWeek.ordinal + 7) % 7
+                    val firstWeekStart = LocalDate.fromEpochDays(snapshot.startDate.toEpochDays() - daysShift)
 
                     val semesterEndDate = LocalDate.fromEpochDays(
-                        firstWeekStart.toEpochDays() + (state.totalWeeks * 7) - 1
+                        firstWeekStart.toEpochDays() + (snapshot.totalWeeks * 7) - 1
                     )
-                    semesterEndDate.daysUntil(state.today).coerceAtLeast(DEFAULT_OVERDUE_DAYS)
+                    semesterEndDate.daysUntil(snapshot.date).coerceAtLeast(DEFAULT_OVERDUE_DAYS)
                 } else {
                     DEFAULT_OVERDUE_DAYS
                 }
                 stringResource(Res.string.status_semester_ended, overdueDays)
             }
 
-            TodayStatus.Normal -> stringResource(Res.string.title_current_week, state.weekIndex.toString())
+            snapshot.isHoliday -> "${stringResource(Res.string.title_current_week, snapshot.weekIndex.toString())} · 节假日"
+
+            else -> stringResource(Res.string.title_current_week, snapshot.weekIndex.toString())
+        }
+
+        val countBadge = when {
+            snapshot.isHoliday -> "放假"
+            snapshot.courses.isEmpty() -> "无课"
+            else -> "${snapshot.courses.size} 节课"
         }
 
         // 顶部日期概览卡片
@@ -247,7 +341,7 @@ fun TodayContent(
                         .padding(horizontal = 11.dp, vertical = 5.dp)
                 ) {
                     Text(
-                        text = if (state.courses.isEmpty()) "无课" else "${state.courses.size} 节课",
+                        text = countBadge,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -256,8 +350,12 @@ fun TodayContent(
             }
         }
 
-        if (state.courses.isEmpty()) {
-            EmptyStateView()
+        if (snapshot.courses.isEmpty() && !shouldShowTomorrowPreview) {
+            EmptyStateView(
+                reason = snapshot.emptyReason ?: TodayEmptyReason.NoCourses,
+                isViewingToday = isViewingToday,
+                onOpenSettings = onOpenSettings
+            )
         } else {
             LazyColumn(
                 state = scrollState,
@@ -267,8 +365,64 @@ fun TodayContent(
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                itemsIndexed(state.courses) { _, model ->
-                    CourseTimelineItem(model, gridStyle, isDark, currentTime)
+                if (snapshot.courses.isEmpty()) {
+                    item(key = "today_compact_empty") {
+                        CompactEmptyBanner(
+                            reason = snapshot.emptyReason ?: TodayEmptyReason.NoCourses,
+                            isViewingToday = isViewingToday
+                        )
+                    }
+                } else {
+                    items(
+                        items = snapshot.courses,
+                        key = { "${snapshot.date}_${it.course.id}_${it.startTime}" }
+                    ) { model ->
+                        CourseTimelineItem(
+                            model = model,
+                            gridStyle = gridStyle,
+                            isDark = isDark,
+                            currentTime = currentTime,
+                            showLiveStatus = isViewingToday
+                        )
+                    }
+                }
+
+                if (shouldShowTomorrowPreview) {
+                    val preview = tomorrowPreview
+                    item(key = "tomorrow_preview_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "明日预告",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${preview.courses.size} 节课",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    items(
+                        items = preview.courses,
+                        key = { "preview_${preview.date}_${it.course.id}_${it.startTime}" }
+                    ) { model ->
+                        CourseTimelineItem(
+                            model = model,
+                            gridStyle = gridStyle,
+                            isDark = isDark,
+                            currentTime = currentTime,
+                            showLiveStatus = false
+                        )
+                    }
                 }
             }
         }
@@ -280,16 +434,17 @@ fun CourseTimelineItem(
     model: CourseDisplayModel,
     gridStyle: ScheduleGridStyle,
     isDark: Boolean,
-    currentTime: LocalTime
+    currentTime: LocalTime,
+    showLiveStatus: Boolean = true
 ) {
     val startParsed = remember(model.startTime) { runCatching { LocalTime.parse(model.startTime ?: DEFAULT_TIME_ZERO) }.getOrNull() }
     val endParsed = remember(model.endTime) { runCatching { LocalTime.parse(model.endTime ?: DEFAULT_TIME_ZERO) }.getOrNull() }
 
-    val isFinished = remember(endParsed, currentTime) {
-        endParsed != null && endParsed <= currentTime
+    val isFinished = remember(endParsed, currentTime, showLiveStatus) {
+        showLiveStatus && endParsed != null && endParsed <= currentTime
     }
-    val isOngoing = remember(startParsed, endParsed, currentTime) {
-        startParsed != null && endParsed != null && currentTime >= startParsed && currentTime < endParsed
+    val isOngoing = remember(startParsed, endParsed, currentTime, showLiveStatus) {
+        showLiveStatus && startParsed != null && endParsed != null && currentTime >= startParsed && currentTime < endParsed
     }
 
     val colorPair = gridStyle.courseColorMaps.getOrElse(model.course.colorInt) {
@@ -474,7 +629,70 @@ private fun rememberTodayStripeColor(base: Color, isDark: Boolean): Color {
 }
 
 @Composable
-private fun EmptyStateView() {
+private fun CompactEmptyBanner(
+    reason: TodayEmptyReason,
+    isViewingToday: Boolean
+) {
+    val title = when (reason) {
+        TodayEmptyReason.Holiday -> if (isViewingToday) "今日放假" else "明日放假"
+        TodayEmptyReason.Vacation -> "假期中"
+        TodayEmptyReason.SemesterEnded -> "本学期已结束"
+        TodayEmptyReason.NoSemesterConfig -> "未设置开学日期"
+        TodayEmptyReason.NoCourses -> if (isViewingToday) "今日没课" else "明日没课"
+    }
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(11.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = vectorResource(Res.drawable.calendar_today_24px),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyStateView(
+    reason: TodayEmptyReason,
+    isViewingToday: Boolean,
+    onOpenSettings: () -> Unit
+) {
+    val title = when (reason) {
+        TodayEmptyReason.NoSemesterConfig -> "未设置开学日期"
+        TodayEmptyReason.Vacation -> "假期中"
+        TodayEmptyReason.SemesterEnded -> "本学期已结束"
+        TodayEmptyReason.Holiday -> if (isViewingToday) "今日放假" else "明日放假"
+        TodayEmptyReason.NoCourses -> if (isViewingToday) "今日没课" else "明日没课"
+    }
+    val actionLabel = when (reason) {
+        TodayEmptyReason.NoSemesterConfig -> "去设置"
+        TodayEmptyReason.SemesterEnded -> "去设置"
+        else -> null
+    }
+
     Box(modifier = Modifier.fillMaxSize().padding(bottom = 80.dp), contentAlignment = Alignment.Center) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -501,17 +719,20 @@ private fun EmptyStateView() {
                 }
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = stringResource(Res.string.text_no_courses_today),
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "今天没有安排课程，好好放松一下吧",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (actionLabel != null) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = onOpenSettings,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(text = actionLabel, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
     }

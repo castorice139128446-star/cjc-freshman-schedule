@@ -43,7 +43,7 @@ enum class StartScreen(val value: String, val labelRes: StringResource) {
 
     companion object {
         fun fromString(value: String?): StartScreen {
-            return entries.find { it.value == value } ?: COURSE_SCHEDULE
+            return entries.find { it.value == value } ?: TODAY_SCHEDULE
         }
     }
 }
@@ -108,7 +108,7 @@ data class AppSettingsModel(
     val showNonCurrentWeekCourses: Boolean = false,
 
     /** 应用启动时显示的页面 */
-    val startScreen: StartScreen = StartScreen.COURSE_SCHEDULE,
+    val startScreen: StartScreen = StartScreen.TODAY_SCHEDULE,
 
     /** 应用主题模式（默认跟随系统，动态取色默认关闭） */
     val themeMode: AppThemeMode = AppThemeMode.FOLLOW_SYSTEM,
@@ -143,6 +143,7 @@ data class AppSettingsModel(
         val KEY_COMPAT_WEARABLE_SYNC = booleanPreferencesKey("compat_wearable_sync")
         val KEY_SHOW_NON_CURRENT_WEEK_COURSES = booleanPreferencesKey("show_non_current_week_courses")
         val KEY_START_SCREEN = stringPreferencesKey("start_screen")
+        val KEY_DEFAULT_START_SCREEN_MIGRATED_V10_2 = booleanPreferencesKey("default_start_screen_migrated_v10_2")
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         val KEY_USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         val KEY_CUSTOM_LIGHT_PRIMARY = longPreferencesKey("custom_light_primary")
@@ -194,7 +195,11 @@ data class AppSettingsModel(
                 autoControlMode = AutoControlMode.fromString(prefs[KEY_AUTO_CONTROL_MODE]),
                 compatWearableSync = prefs[KEY_COMPAT_WEARABLE_SYNC] ?: d.compatWearableSync,
                 showNonCurrentWeekCourses = prefs[KEY_SHOW_NON_CURRENT_WEEK_COURSES] ?: d.showNonCurrentWeekCourses,
-                startScreen = prefs[KEY_START_SCREEN]?.let { StartScreen.fromString(it) } ?: d.startScreen,
+                startScreen = if (prefs[KEY_DEFAULT_START_SCREEN_MIGRATED_V10_2] != true) {
+                    StartScreen.TODAY_SCHEDULE
+                } else {
+                    prefs[KEY_START_SCREEN]?.let { StartScreen.fromString(it) } ?: d.startScreen
+                },
                 themeMode = resolvedThemeMode,
                 useDynamicColor = resolvedUseDynamic,
                 customLightPrimary = resolvedLightPrimary,

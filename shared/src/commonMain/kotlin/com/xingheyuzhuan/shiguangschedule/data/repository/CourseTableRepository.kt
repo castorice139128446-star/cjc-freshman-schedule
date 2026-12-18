@@ -163,6 +163,11 @@ class CourseTableRepository(
         courseDao.updateCourseColorById(courseId, newColorInt)
     }
 
+    suspend fun updateCourseRemark(courseId: String, remark: String?) {
+        val safeRemark = remark?.trim()?.take(300)?.ifBlank { null }
+        courseDao.updateCourseRemarkById(courseId, safeRemark)
+    }
+
     /**
      * 插入或更新一个课程，并同时更新其对应的周数列表。
      */

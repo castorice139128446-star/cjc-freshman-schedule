@@ -32,8 +32,10 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_alignParentEnd="true"
-                android:textColor="@color/widget_text_secondary"
+                android:layout_centerVertical="true"
+                android:textColor="@color/widget_accent"
                 android:textSize="11dp"
+                android:textStyle="bold"
                 tools:text="今日还有 3 节课" />
         </RelativeLayout>
 
@@ -50,7 +52,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:background="@color/widget_divider"
-                android:alpha="0.2" />
+                android:alpha="0.7" />
 
             <include layout="@layout/widget_item_course_list_node" />
 
@@ -58,7 +60,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:background="@color/widget_divider"
-                android:alpha="0.2" />
+                android:alpha="0.7" />
 
             <include layout="@layout/widget_item_course_list_node" />
         </LinearLayout>

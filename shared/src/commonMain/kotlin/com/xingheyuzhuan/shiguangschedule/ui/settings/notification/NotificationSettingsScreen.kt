@@ -8,12 +8,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xingheyuzhuan.shiguangschedule.ui.components.ToastManager
@@ -35,19 +38,27 @@ fun NotificationSettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     val holidaySuccessText = stringResource(Res.string.toast_holidays_update_success)
-    // 取模板本身（%1$s）再手工替换：因为替换内容是运行时才知道的字符串
     val holidayFailedTemplate = stringResource(Res.string.toast_update_failed)
         .replace("%1\$s", "%s")
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(Res.string.title_course_notification_settings)) },
+                title = {
+                    Text(
+                        text = stringResource(Res.string.title_course_notification_settings),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(vectorResource(Res.drawable.arrow_back_24px), contentDescription = null)
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
             )
         }
     ) { innerPadding ->
@@ -57,21 +68,18 @@ fun NotificationSettingsScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(bottom = 16.dp)
+            contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp)
         ) {
-            // 常规卡片由于各平台差异巨大，采用 expect 隔离由各平台自行实现
             item {
                 PlatformGeneralSettingsSection(
                     uiState = uiState,
                     viewModel = viewModel
                 )
             }
-            // 高级卡片是跨平台通用的
             item {
                 AdvancedSettingsCard(
                     uiState = uiState,
                     onUpdateHolidays = {
-                        // 之前这里没传回调，成功失败都毫无反馈；现在明确提示结果
                         viewModel.updateHolidays { result ->
                             result.fold(
                                 onSuccess = { ToastManager.show(holidaySuccessText) },
@@ -93,25 +101,18 @@ fun NotificationSettingsScreen(
         }
     }
 
-    // 平台专属的弹窗派发器也通过 expect 隔离
     PlatformNotificationDialogDispatcher(
         uiState = uiState,
         viewModel = viewModel
     )
 }
 
-/**
- * 平台专属的常规设置区域声明
- */
 expect @Composable
 fun PlatformGeneralSettingsSection(
     uiState: NotificationSettingsUiState,
     viewModel: NotificationSettingsViewModel
 )
 
-/**
- * 平台专属的弹窗派发器声明
- */
 expect @Composable
 fun PlatformNotificationDialogDispatcher(
     uiState: NotificationSettingsUiState,

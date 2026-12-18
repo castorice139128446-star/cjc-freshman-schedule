@@ -1,17 +1,20 @@
 package com.xingheyuzhuan.shiguangschedule.ui.settings.conversion
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -21,8 +24,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -37,9 +42,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xingheyuzhuan.shiguangschedule.Destination
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
+import com.xingheyuzhuan.shiguangschedule.data.repository.SchoolHistoryRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.SchoolRepository
 import com.xingheyuzhuan.shiguangschedule.tool.FileManagerCallbacks
 import com.xingheyuzhuan.shiguangschedule.tool.rememberFileManager
 import com.xingheyuzhuan.shiguangschedule.ui.components.ShareDialog
+import com.xingheyuzhuan.shiguangschedule.ui.schoolselection.resolveSchoolImportDestination
 import kotlinx.coroutines.launch
 import okio.Buffer
 import okio.FileSystem
@@ -53,12 +61,6 @@ import shiguangschedule.shared.generated.resources.a11y_back
 import shiguangschedule.shared.generated.resources.a11y_details
 import shiguangschedule.shared.generated.resources.arrow_back_24px
 import shiguangschedule.shared.generated.resources.chevron_right_24px
-import shiguangschedule.shared.generated.resources.desc_backup_restore
-import shiguangschedule.shared.generated.resources.desc_export_ics_with_alarm
-import shiguangschedule.shared.generated.resources.desc_export_json_with_config
-import shiguangschedule.shared.generated.resources.desc_import_json
-import shiguangschedule.shared.generated.resources.desc_school_import_quick
-import shiguangschedule.shared.generated.resources.desc_sync_to_system_calendar
 import shiguangschedule.shared.generated.resources.item_backup_restore
 import shiguangschedule.shared.generated.resources.item_export_course_file
 import shiguangschedule.shared.generated.resources.item_export_ics_file
@@ -73,10 +75,6 @@ import shiguangschedule.shared.generated.resources.snackbar_file_selection_cance
 import shiguangschedule.shared.generated.resources.title_conversion
 import kotlin.time.Clock
 
-/**
- * 课表导入导出与转换设置主界面。
- * 整合了跨平台文件导入导出、教务系统导入、系统日历同步等功能。
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CourseTableConversionScreen(
@@ -88,13 +86,14 @@ fun CourseTableConversionScreen(
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    val schoolRepository: SchoolRepository = koinInject()
+    val schoolHistoryRepository: SchoolHistoryRepository = koinInject()
+    var isOpeningImport by remember { mutableStateOf(false) }
 
     val snackbarFileSelectionCanceled = stringResource(Res.string.snackbar_file_selection_canceled)
     val snackbarFileSaveCanceled = stringResource(Res.string.snackbar_file_save_canceled)
 
     var pendingImportTableId by remember { mutableStateOf<String?>(null) }
-
-    // 用于暂存导出的缓存路径和触发 ShareDialog 的路径状态
     var pendingShareFilePath by remember { mutableStateOf<String?>(null) }
     var shareFilePath by remember { mutableStateOf<String?>(null) }
     var shareFileMimeType by remember { mutableStateOf("application/json") }
@@ -167,10 +166,11 @@ fun CourseTableConversionScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text(stringResource(Res.string.title_conversion)) },
+                    title = { Text(stringResource(Res.string.title_conversion), fontWeight = FontWeight.Bold) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
@@ -178,7 +178,10 @@ fun CourseTableConversionScreen(
                                 contentDescription = stringResource(Res.string.a11y_back)
                             )
                         }
-                    }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    )
                 )
                 if (uiState.isLoading) {
                     LinearProgressIndicator(
@@ -193,93 +196,69 @@ fun CourseTableConversionScreen(
     ) { paddingValues ->
         Column(
             modifier = Modifier
+                .fillMaxSize()
                 .padding(paddingValues)
                 .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(2.dp))
 
-            // 教务导入放在最上面，并用主色卡片突出（这是最常用的功能）
-            Text(
-                stringResource(Res.string.section_school_import),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                modifier = Modifier.fillMaxWidth()
+            ConversionSectionCard(
+                title = stringResource(Res.string.section_school_import),
+                highlighted = true
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    ConversionRow(
-                        title = stringResource(Res.string.item_school_system_import),
-                        desc = stringResource(Res.string.desc_school_import_quick),
-                        onClick = { onNavigate(Destination.SchoolSelectionListScreen) }
-                    )
-                }
+                ConversionRow(
+                    title = stringResource(Res.string.item_school_system_import),
+                    highlighted = true,
+                    onClick = {
+                        if (isOpeningImport) return@ConversionRow
+                        isOpeningImport = true
+                        coroutineScope.launch {
+                            try {
+                                val dest = resolveSchoolImportDestination(
+                                    schoolRepository = schoolRepository,
+                                    schoolHistoryRepository = schoolHistoryRepository
+                                )
+                                onNavigate(dest)
+                            } finally {
+                                isOpeningImport = false
+                            }
+                        }
+                    }
+                )
             }
 
-            Spacer(Modifier.height(16.dp))
-
-            Text(stringResource(Res.string.section_file_conversion), style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    ConversionRow(
-                        title = stringResource(Res.string.item_import_course_file),
-                        desc = stringResource(Res.string.desc_import_json),
-                        onClick = { viewModel.onImportClick() }
-                    )
-                    HorizontalDivider()
-                    ConversionRow(
-                        title = stringResource(Res.string.item_export_course_file),
-                        desc = stringResource(Res.string.desc_export_json_with_config),
-                        onClick = { viewModel.onExportClick() }
-                    )
-                    HorizontalDivider()
-                    ConversionRow(
-                        title = stringResource(Res.string.item_export_ics_file),
-                        desc = stringResource(Res.string.desc_export_ics_with_alarm),
-                        onClick = { viewModel.onExportIcsClick() }
-                    )
-                }
+            ConversionSectionCard(title = stringResource(Res.string.section_file_conversion)) {
+                ConversionRow(
+                    title = stringResource(Res.string.item_import_course_file),
+                    onClick = { viewModel.onImportClick() }
+                )
+                ConversionDivider()
+                ConversionRow(
+                    title = stringResource(Res.string.item_export_course_file),
+                    onClick = { viewModel.onExportClick() }
+                )
+                ConversionDivider()
+                ConversionRow(
+                    title = stringResource(Res.string.item_export_ics_file),
+                    onClick = { viewModel.onExportIcsClick() }
+                )
             }
 
-            Spacer(Modifier.height(16.dp))
-
-            Text(stringResource(Res.string.section_sync), style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    ConversionRow(
-                        title = stringResource(Res.string.item_sync_to_system_calendar),
-                        desc = stringResource(Res.string.desc_sync_to_system_calendar),
-                        onClick = { viewModel.onSyncToCalendarClick() }
-                    )
-                    HorizontalDivider()
-                    ConversionRow(
-                        title = stringResource(Res.string.item_backup_restore),
-                        desc = stringResource(Res.string.desc_backup_restore),
-                        onClick = { onNavigate(Destination.BackupAndRestore) }
-                    )
-                }
+            ConversionSectionCard(title = stringResource(Res.string.section_sync)) {
+                ConversionRow(
+                    title = stringResource(Res.string.item_sync_to_system_calendar),
+                    onClick = { viewModel.onSyncToCalendarClick() }
+                )
+                ConversionDivider()
+                ConversionRow(
+                    title = stringResource(Res.string.item_backup_restore),
+                    onClick = { onNavigate(Destination.BackupAndRestore) }
+                )
             }
-            Spacer(Modifier.height(32.dp))
+
+            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -302,32 +281,78 @@ fun CourseTableConversionScreen(
     }
 }
 
-/**
- * 转换页面的列表行子组件。
- */
+@Composable
+private fun ConversionSectionCard(
+    title: String,
+    highlighted: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = if (highlighted) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLowest
+            },
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (highlighted) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
+                }
+            ),
+            shadowElevation = 1.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth(), content = content)
+        }
+    }
+}
+
 @Composable
 private fun ConversionRow(
     title: String,
-    desc: String,
+    highlighted: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(desc, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
         Icon(
             imageVector = vectorResource(Res.drawable.chevron_right_24px),
             contentDescription = stringResource(Res.string.a11y_details),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
+            tint = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline,
+            modifier = Modifier.size(20.dp)
         )
     }
+}
+
+@Composable
+private fun ConversionDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        thickness = 0.75.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    )
 }

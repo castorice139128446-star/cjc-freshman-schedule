@@ -91,7 +91,9 @@ data class ScheduleGridViewState(
     /** 这一页每天的完整日期（yyyy-MM-dd，按显示顺序），用于判断节假日 */
     val fullDates: List<String> = emptyList(),
     /** 设置里记录的节假日日期集合（yyyy-MM-dd） */
-    val holidayDates: Set<String> = emptySet()
+    val holidayDates: Set<String> = emptySet(),
+    /** 当前时刻（当天第几分钟），仅在本周页传入，用于绘制「今天」列的当前时间指示线 */
+    val currentMinutes: Int? = null
 )
 
 /**

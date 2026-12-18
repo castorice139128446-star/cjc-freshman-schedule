@@ -55,6 +55,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.xingheyuzhuan.shiguangschedule.Destination
@@ -288,6 +289,33 @@ fun WeeklyScheduleScreen(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 CenterAlignedTopAppBar(
+                    navigationIcon = {
+                        if (uiState.isSemesterSet &&
+                            uiState.currentWeekNumber != null &&
+                            pagerState.currentPage != INFINITE_PAGER_CENTER
+                        ) {
+                            Surface(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(INFINITE_PAGER_CENTER)
+                                    }
+                                },
+                                modifier = Modifier.padding(start = 12.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shadowElevation = 0.dp,
+                                tonalElevation = 0.dp
+                            ) {
+                                Text(
+                                    text = "回本周",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    },
                     title = {
                         Surface(
                             onClick = {
@@ -422,7 +450,15 @@ fun WeeklyScheduleScreen(
                     null
                 }
 
-                val gridViewState = remember(pageDateStrings, pageYearString, uiState, pageCourses, pageTodayIndex, weekStr) {
+                val gridViewState = remember(
+                    pageDateStrings,
+                    pageYearString,
+                    uiState,
+                    pageCourses,
+                    pageTodayIndex,
+                    weekStr,
+                    nextClass.nowMinutes
+                ) {
                     ScheduleGridViewState(
                         dates = pageDateStrings,
                         currentYear = pageYearString,
@@ -434,7 +470,8 @@ fun WeeklyScheduleScreen(
                         firstDayOfWeek = uiState.firstDayOfWeek,
                         currentSectionIndex = if (pageTodayIndex >= 0) uiState.currentSectionIndex else -1,
                         fullDates = pageFullDates,
-                        holidayDates = uiState.skippedDates
+                        holidayDates = uiState.skippedDates,
+                        currentMinutes = if (pageTodayIndex >= 0) nextClass.nowMinutes else null
                     )
                 }
 
@@ -650,6 +687,7 @@ fun WeeklyScheduleScreen(
         }
         val selectedIsHoliday = selectedDate != null && uiState.skippedDates.contains(selectedDate)
 
+        val detailWeek = uiState.weekIndexInPager?.takeIf { it in 1..uiState.totalWeeks }
         CourseDetailBottomSheet(
             block = selectedBlock,
             onDismissRequest = { selectedBlockForDetail = null },
@@ -657,6 +695,16 @@ fun WeeklyScheduleScreen(
                 selectedBlockForDetail = null
                 onNavigate(Destination.AddEditCourse(courseId = courseId))
             },
+            onUpdateRemark = { courseId, remark ->
+                viewModel.updateCourseRemark(courseId, remark)
+            },
+            onSingleTweakClick = if (detailWeek != null) {
+                { courseWrapper ->
+                    selectedBlockForDetail = null
+                    viewModel.enterFloatingMode(course = courseWrapper, sourceWeek = detailWeek)
+                }
+            } else null,
+            currentWeek = detailWeek,
             onCancelHoliday = if (selectedIsHoliday) {
                 {
                     // 取消的是「这一整天」，该日期下所有课一起恢复

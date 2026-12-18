@@ -1,7 +1,9 @@
 package com.xingheyuzhuan.shiguangschedule.ui.schedule.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,12 +21,17 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -49,9 +57,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWithWeeks
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.MergedCourseBlock
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringArrayResource
@@ -59,6 +69,8 @@ import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import shiguangschedule.shared.generated.resources.Res
 import shiguangschedule.shared.generated.resources.a11y_edit
+import shiguangschedule.shared.generated.resources.action_cancel
+import shiguangschedule.shared.generated.resources.action_confirm
 import shiguangschedule.shared.generated.resources.action_double_week
 import shiguangschedule.shared.generated.resources.action_single_week
 import shiguangschedule.shared.generated.resources.calendar_today_24px
@@ -69,6 +81,7 @@ import shiguangschedule.shared.generated.resources.location_on_24px
 import shiguangschedule.shared.generated.resources.person_24px
 import shiguangschedule.shared.generated.resources.schedule_24px
 import shiguangschedule.shared.generated.resources.sticky_note_2_24px
+import shiguangschedule.shared.generated.resources.swap_horiz_24px
 import shiguangschedule.shared.generated.resources.week_days_full_names
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -97,6 +110,12 @@ fun CourseDetailBottomSheet(
     block: MergedCourseBlock,
     onDismissRequest: () -> Unit,
     onEditClick: (String) -> Unit,
+    /** 快速更新课程备注 */
+    onUpdateRemark: ((courseId: String, remark: String?) -> Unit)? = null,
+    /** 快速发起单次调课（仅当前周有效课程可调） */
+    onSingleTweakClick: ((CourseWithWeeks) -> Unit)? = null,
+    /** 当前页对应的周次，用于判定课程是否支持单次调课 */
+    currentWeek: Int? = null,
     /** 该日期被标记为节假日时，提供「取消节假日」入口 */
     onCancelHoliday: (() -> Unit)? = null,
     /** 该日期不是节假日时，提供「标为节假日」入口 */
@@ -185,8 +204,13 @@ fun CourseDetailBottomSheet(
     val calendarIcon = vectorResource(Res.drawable.calendar_today_24px)
     val scheduleIcon = vectorResource(Res.drawable.schedule_24px)
     val noteIcon = vectorResource(Res.drawable.sticky_note_2_24px)
+    val tweakIcon = vectorResource(Res.drawable.swap_horiz_24px)
     val editIcon = vectorResource(Res.drawable.edit_24px)
     val editA11yText = stringResource(Res.string.a11y_edit)
+
+    // 本地即时回显刚保存的备注，不用关闭弹窗就能看到最新内容
+    val remarkOverrides = remember(block) { mutableStateMapOf<String, String?>() }
+    var editingRemarkTarget by remember(block) { mutableStateOf<Pair<String, String>?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -216,17 +240,35 @@ fun CourseDetailBottomSheet(
                                 }
                             }
                     ) {
+                        val rawWrapper = rawCoursesList[page]
+                        val displayModel = uiModels[page].let { item ->
+                            if (remarkOverrides.containsKey(item.id)) {
+                                item.copy(remark = remarkOverrides[item.id])
+                            } else {
+                                item
+                            }
+                        }
+                        val canSingleTweak = onSingleTweakClick != null &&
+                            currentWeek != null &&
+                            rawWrapper.weeks.any { it.weekNumber == currentWeek }
                         CourseDetailItemContent(
-                            model = uiModels[page],
+                            model = displayModel,
                             classIcon = classIcon,
                             personIcon = personIcon,
                             locationIcon = locationIcon,
                             calendarIcon = calendarIcon,
                             scheduleIcon = scheduleIcon,
                             noteIcon = noteIcon,
+                            tweakIcon = tweakIcon,
                             editIcon = editIcon,
                             editA11yText = editA11yText,
                             onEditClick = onEditClick,
+                            onQuickRemarkClick = if (onUpdateRemark != null) {
+                                { editingRemarkTarget = displayModel.id to (displayModel.remark ?: "") }
+                            } else null,
+                            onSingleTweakClick = if (canSingleTweak) {
+                                { onSingleTweakClick(rawWrapper) }
+                            } else null,
                             onCancelHoliday = onCancelHoliday,
                             onMarkHoliday = onMarkHoliday
                         )
@@ -243,6 +285,55 @@ fun CourseDetailBottomSheet(
                 )
             }
         }
+    }
+
+    editingRemarkTarget?.let { (courseId, initialRemark) ->
+        var draft by remember(courseId, initialRemark) { mutableStateOf(initialRemark) }
+        AlertDialog(
+            onDismissRequest = { editingRemarkTarget = null },
+            title = { Text(if (initialRemark.isBlank()) "添加备注" else "修改备注", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { if (it.length <= 300) draft = it },
+                    placeholder = { Text("例如：带实验报告 / 教室临时调整") },
+                    minLines = 2,
+                    maxLines = 5,
+                    supportingText = { Text("${draft.length}/300") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cleaned = draft.trim().take(300).ifBlank { null }
+                        remarkOverrides[courseId] = cleaned
+                        onUpdateRemark?.invoke(courseId, cleaned)
+                        editingRemarkTarget = null
+                    }
+                ) {
+                    Text(stringResource(Res.string.action_confirm))
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (initialRemark.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                remarkOverrides[courseId] = null
+                                onUpdateRemark?.invoke(courseId, null)
+                                editingRemarkTarget = null
+                            }
+                        ) {
+                            Text("清空", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    TextButton(onClick = { editingRemarkTarget = null }) {
+                        Text(stringResource(Res.string.action_cancel))
+                    }
+                }
+            }
+        )
     }
 }
 
@@ -352,81 +443,154 @@ private fun CourseDetailItemContent(
     calendarIcon: ImageVector,
     scheduleIcon: ImageVector,
     noteIcon: ImageVector,
+    tweakIcon: ImageVector,
     editIcon: ImageVector,
     editA11yText: String,
     onEditClick: (String) -> Unit,
+    onQuickRemarkClick: (() -> Unit)? = null,
+    onSingleTweakClick: (() -> Unit)? = null,
     /** 有值时显示「取消节假日」（当前是节假日） */
     onCancelHoliday: (() -> Unit)? = null,
     /** 有值时显示「标为节假日」（当前不是节假日） */
     onMarkHoliday: (() -> Unit)? = null
 ) {
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp)
+            .padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(end = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(classIcon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(model.name, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            }
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 48.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(classIcon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        model.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
 
-            if (model.teacher.isNotBlank()) {
-                DetailItem(personIcon, model.teacher)
-            }
+                if (model.teacher.isNotBlank()) {
+                    DetailItem(personIcon, model.teacher)
+                }
 
-            if (model.position.isNotBlank()) {
-                DetailItem(locationIcon, model.position)
-            }
+                if (model.position.isNotBlank()) {
+                    DetailItem(locationIcon, model.position)
+                }
 
-            if (model.weeksDisplayStr.isNotEmpty()) {
-                DetailItem(calendarIcon, model.weeksDisplayStr)
-            }
+                if (model.weeksDisplayStr.isNotEmpty()) {
+                    DetailItem(calendarIcon, model.weeksDisplayStr)
+                }
 
-            DetailItem(scheduleIcon) {
-                Column {
-                    Text(model.dayStr, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(model.timeStr, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+                DetailItem(scheduleIcon) {
+                    Column {
+                        Text(model.dayStr, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(model.timeStr, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+                    }
+                }
+
+                if (!model.remark.isNullOrBlank()) {
+                    DetailItem(noteIcon, model.remark)
                 }
             }
 
-            if (!model.remark.isNullOrBlank()) {
-                DetailItem(noteIcon, model.remark)
+            FilledIconButton(
+                onClick = { onEditClick(model.id) },
+                modifier = Modifier.align(Alignment.TopEnd).size(40.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            ) {
+                Icon(editIcon, contentDescription = editA11yText, modifier = Modifier.size(20.dp))
             }
+        }
 
-            // 节假日标记：在详情里可直接取消／添加（作用于**这一整天**）
-            if (onCancelHoliday != null) {
-                TextButton(
-                    onClick = onCancelHoliday,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("取消本日节假日（当天所有课恢复为正常上课）")
+        if (onQuickRemarkClick != null || onSingleTweakClick != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (onQuickRemarkClick != null) {
+                    CourseActionPill(
+                        icon = noteIcon,
+                        label = if (model.remark.isNullOrBlank()) "加备注" else "改备注",
+                        modifier = Modifier.weight(1f),
+                        onClick = onQuickRemarkClick
+                    )
                 }
-            } else if (onMarkHoliday != null) {
-                TextButton(
-                    onClick = onMarkHoliday,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("标为本日节假日（当天所有课淡化显示）")
+                if (onSingleTweakClick != null) {
+                    CourseActionPill(
+                        icon = tweakIcon,
+                        label = "单次调课",
+                        modifier = Modifier.weight(1f),
+                        onClick = onSingleTweakClick
+                    )
                 }
             }
         }
 
-        FilledIconButton(
-            onClick = { onEditClick(model.id) },
-            modifier = Modifier.align(Alignment.TopEnd).size(40.dp),
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            )
+        if (onCancelHoliday != null) {
+            TextButton(
+                onClick = onCancelHoliday,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("取消本日节假日")
+            }
+        } else if (onMarkHoliday != null) {
+            TextButton(
+                onClick = onMarkHoliday,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("标为本日节假日")
+            }
+        }
+    }
+}
+
+@Composable
+private fun CourseActionPill(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(editIcon, contentDescription = editA11yText, modifier = Modifier.size(20.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }

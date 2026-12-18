@@ -51,8 +51,12 @@
                 android:id="@+id/tv_current_week"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="@color/widget_text_secondary"
+                android:background="@drawable/widget_pill_badge"
+                android:paddingHorizontal="7dp"
+                android:paddingVertical="2dp"
+                android:textColor="@color/widget_accent"
                 android:textSize="10dp"
+                android:textStyle="bold"
                 tools:text="第 18 周" />
         </LinearLayout>
 

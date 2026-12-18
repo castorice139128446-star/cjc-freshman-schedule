@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.xingheyuzhuan.shiguangschedule.Destination
 import com.xingheyuzhuan.shiguangschedule.data.model.SchoolHistoryModel
 import com.xingheyuzhuan.shiguangschedule.ui.components.AlphabetIndexerList
+import com.xingheyuzhuan.shiguangschedule.ui.schoolselection.buildAdapterWebViewDestination
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
@@ -109,6 +110,30 @@ fun SchoolSelectionListScreen(
 
     val titleText = stringResource(Res.string.title_select_school)
     val placeholderText = stringResource(Res.string.search_hint_school)
+
+    fun navigateFromSchool(school: School, category: AdapterCategory) {
+        val resolvedSchool = filteredSchools.firstOrNull { it.id == school.id } ?: school
+        viewModel.saveLastSchool(resolvedSchool)
+        val matchingAdapters = resolvedSchool.adapters.filter { it.category == category }
+        if (matchingAdapters.size == 1) {
+            onNavigate(
+                buildAdapterWebViewDestination(
+                    resourceFolder = resolvedSchool.resource_folder,
+                    adapter = matchingAdapters.first(),
+                    autoImport = false
+                )
+            )
+        } else {
+            onNavigate(
+                Destination.AdapterSelection(
+                    schoolId = resolvedSchool.id,
+                    schoolName = resolvedSchool.name,
+                    categoryNumber = category.value,
+                    resourceFolder = resolvedSchool.resource_folder
+                )
+            )
+        }
+    }
 
     Scaffold(
         modifier = Modifier.semantics { isTraversalGroup = true },
@@ -190,15 +215,7 @@ fun SchoolSelectionListScreen(
                         ) {
                             items(filteredSchools) { school ->
                                 SchoolItem(school = school) { selectedSchool ->
-                                    viewModel.saveLastSchool(selectedSchool)
-                                    onNavigate(
-                                        Destination.AdapterSelection(
-                                            schoolId = selectedSchool.id,
-                                            schoolName = selectedSchool.name,
-                                            categoryNumber = selectedCategory.value,
-                                            resourceFolder = selectedSchool.resource_folder
-                                        )
-                                    )
+                                    navigateFromSchool(selectedSchool, selectedCategory)
                                     expanded = false
                                     textFieldState.clearText()
                                 }
@@ -232,15 +249,7 @@ fun SchoolSelectionListScreen(
                     schoolHistory = schoolHistory,
                     onClearHistory = { viewModel.clearHistory(it) },
                     onSchoolSelected = { school, category ->
-                        viewModel.saveLastSchool(school)
-                        onNavigate(
-                            Destination.AdapterSelection(
-                                schoolId = school.id,
-                                schoolName = school.name,
-                                categoryNumber = category.value,
-                                resourceFolder = school.resource_folder
-                            )
-                        )
+                        navigateFromSchool(school, category)
                     }
                 )
             }

@@ -117,7 +117,7 @@ private data class CourseTiming(
 )
 
 /** "HH:MM" → 当天第几分钟；格式不对返回 null */
-private fun parseMinuteOfDay(time: String?): Int? {
+internal fun parseMinuteOfDay(time: String?): Int? {
     if (time.isNullOrBlank()) return null
     val parsed = runCatching { LocalTime.parse(time.trim()) }.getOrNull() ?: return null
     return parsed.hour * 60 + parsed.minute
@@ -449,6 +449,12 @@ class WeeklyScheduleViewModel(
             val offset = ((block.day - _uiState.value.firstDayOfWeek) + 7) % 7
             val date = weekStartDate.plus(offset.toLong(), DateTimeUnit.DAY)
             appSettingsRepository.addSkippedDate(date.toString())
+        }
+    }
+
+    fun updateCourseRemark(courseId: String, remark: String?) {
+        viewModelScope.launch {
+            courseTableRepository.updateCourseRemark(courseId, remark)
         }
     }
 

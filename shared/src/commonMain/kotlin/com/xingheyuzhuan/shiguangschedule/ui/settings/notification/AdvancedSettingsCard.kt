@@ -1,35 +1,29 @@
 package com.xingheyuzhuan.shiguangschedule.ui.settings.notification
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import shiguangschedule.shared.generated.resources.Res
 import shiguangschedule.shared.generated.resources.item_clear_skipped_dates
 import shiguangschedule.shared.generated.resources.item_update_holiday_info
 import shiguangschedule.shared.generated.resources.item_view_skipped_dates
-import shiguangschedule.shared.generated.resources.section_title_advanced
 import shiguangschedule.shared.generated.resources.section_title_skip_dates
 import shiguangschedule.shared.generated.resources.skipped_dates_count_format
 import shiguangschedule.shared.generated.resources.skipped_dates_none
-import shiguangschedule.shared.generated.resources.text_skip_dates_experimental
-import shiguangschedule.shared.generated.resources.update_holiday_info_hint
 
-/**
- * 高级设置卡片 UI 组件
- */
 @Composable
 fun AdvancedSettingsCard(
     uiState: NotificationSettingsUiState,
@@ -38,58 +32,39 @@ fun AdvancedSettingsCard(
     onViewSkippedDates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Text(
-            text = stringResource(Res.string.section_title_advanced),
-            style = MaterialTheme.typography.titleLarge
+            text = stringResource(Res.string.section_title_skip_dates),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
         )
-        Spacer(Modifier.height(8.dp))
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            ),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-            modifier = Modifier.fillMaxWidth()
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
+            shadowElevation = 1.dp
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = stringResource(Res.string.section_title_skip_dates),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(Res.string.text_skip_dates_experimental),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
-
+            Column(modifier = Modifier.fillMaxWidth()) {
                 SettingItemRow(
                     title = stringResource(Res.string.item_update_holiday_info),
                     onClick = onUpdateHolidays,
                     trailing = {
                         if (uiState.isLoading) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(26.dp),
-                                strokeWidth = 4.dp
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.5.dp
                             )
                         }
                     }
                 )
-                Text(
-                    text = stringResource(Res.string.update_holiday_info_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.padding(start = 16.dp)
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    thickness = 0.75.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                 )
-                HorizontalDivider()
-
-                SettingItemRow(
-                    title = stringResource(Res.string.item_clear_skipped_dates),
-                    onClick = onClearSkippedDates
-                )
-                HorizontalDivider()
-
                 SettingItemRow(
                     title = stringResource(Res.string.item_view_skipped_dates),
                     currentValue = if (uiState.skippedDates.isNotEmpty()) {
@@ -98,6 +73,15 @@ fun AdvancedSettingsCard(
                         stringResource(Res.string.skipped_dates_none)
                     },
                     onClick = onViewSkippedDates
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    thickness = 0.75.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                )
+                SettingItemRow(
+                    title = stringResource(Res.string.item_clear_skipped_dates),
+                    onClick = onClearSkippedDates
                 )
             }
         }

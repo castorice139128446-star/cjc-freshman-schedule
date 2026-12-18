@@ -147,6 +147,9 @@ interface CourseDao {
     @Query("UPDATE courses SET colorInt = :newColorInt WHERE id = :courseId")
     suspend fun updateCourseColorById(courseId: String, newColorInt: Int)
 
+    @Query("UPDATE courses SET remark = :remark WHERE id = :courseId")
+    suspend fun updateCourseRemarkById(courseId: String, remark: String?)
+
     /**
      * 批量删除指定课表下、指定名称的所有课程记录。
      * 启用级联删除后，此操作会自动删除关联的 course_weeks 记录。

@@ -5,7 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.xingheyuzhuan.shiguangschedule.data.db.main.Course
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableConfig
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWithWeeks
-import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeSlot
+import com.xingheyuzhuan.shiguangschedule.data.model.AppSettingsModel
 import com.xingheyuzhuan.shiguangschedule.data.model.ScheduleGridStyle
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.CourseTableRepository
@@ -13,6 +13,7 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepositor
 import com.xingheyuzhuan.shiguangschedule.data.repository.TimeScheduleRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -22,11 +23,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import org.koin.core.annotation.KoinViewModel
 import kotlin.time.Clock
@@ -38,11 +41,6 @@ class TodayScheduleViewModel(
     private val styleSettingsRepository: StyleSettingsRepository,
     private val timeScheduleRepository: TimeScheduleRepository
 ) : ViewModel() {
-
-    companion object {
-        private const val DEFAULT_SEMESTER_TOTAL_WEEKS = 20
-        private const val MAX_TIME_SORT_KEY = "99:99"
-    }
 
     val gridStyle: StateFlow<ScheduleGridStyle> = styleSettingsRepository.styleFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ScheduleGridStyle())
@@ -62,103 +60,106 @@ class TodayScheduleViewModel(
         now.map { it.date }.distinctUntilChanged()
     ) { settings, date -> settings to date }
         .flatMapLatest { (settings, today) ->
-            val tableId = settings.currentCourseTableId
-            val todayStr = today.toString()
-            val dayOfWeek = today.dayOfWeek.isoDayNumber
-
-            combine(
-                appSettingsRepository.getCourseTableConfigFlow(tableId),
-                timeScheduleRepository.observeEffectiveTimeSlots(tableId, today)
-            ) { config: CourseTableConfig?, timeSlots: List<TimeSlot> ->
-
-                val startDate = config?.semesterStartDate?.let {
-                    try { LocalDate.parse(it) } catch (e: Exception) { null }
+            appSettingsRepository.getCourseTableConfigFlow(settings.currentCourseTableId)
+                .distinctUntilChanged()
+                .flatMapLatest { config ->
+                    observeSchedule(
+                        today, settings, config, appSettingsRepository, courseTableRepository, timeScheduleRepository
+                    )
                 }
-
-                val totalWeeks = config?.semesterTotalWeeks ?: DEFAULT_SEMESTER_TOTAL_WEEKS
-                val firstDayOfWeek = config?.firstDayOfWeek ?: DayOfWeek.MONDAY.isoDayNumber
-
-                val weekIndex = appSettingsRepository.getWeekIndexAtDate(
-                    today, config?.semesterStartDate, firstDayOfWeek
-                )?.takeIf { it in 1..totalWeeks }
-
-                // 判定今天是否在跳过日期集合中
-                val isSkippedDay = settings.skippedDates.contains(todayStr)
-
-                val status = when {
-                    config?.semesterStartDate == null -> TodayStatus.NoSemesterConfig
-                    startDate != null && today < startDate -> TodayStatus.Vacation
-                    weekIndex == null -> TodayStatus.SemesterEnded
-                    else -> TodayStatus.Normal
-                }
-
-                // 记录状态与精准计算所需的物理配置
-                DataSnapshot(
-                    status = status,
-                    weekIndex = weekIndex,
-                    timeSlots = timeSlots,
-                    startDate = startDate,
-                    totalWeeks = totalWeeks,
-                    firstDayOfWeek = firstDayOfWeek,
-                    isSkippedDay = isSkippedDay
-                )
-            }.flatMapLatest { snapshot ->
-                // 只有 Normal 状态且不是跳过日期时才查询数据库
-                if (snapshot.status == TodayStatus.Normal && snapshot.weekIndex != null && !snapshot.isSkippedDay) {
-                    courseTableRepository.getCoursesForDay(tableId, snapshot.weekIndex, dayOfWeek).map { courses ->
-                        createSuccessState(courses, snapshot, today)
-                    }
-                } else {
-                    // 如果是跳过日期或非正常学期状态，直接返回空课程列表
-                    flowOf(createSuccessState(emptyList(), snapshot, today))
-                }
-            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TodayUiState.Loading)
 
-    /**
-     * 内部辅助快照类
-     */
-    private data class DataSnapshot(
-        val status: TodayStatus,
-        val weekIndex: Int?,
-        val timeSlots: List<TimeSlot>,
-        val startDate: LocalDate?,
-        val totalWeeks: Int,
-        val firstDayOfWeek: Int,
-        val isSkippedDay: Boolean
-    )
+    companion object {
+        private const val DEFAULT_SEMESTER_TOTAL_WEEKS = 20
+        private const val MAX_TIME_SORT_KEY = "99:99"
 
-    private fun createSuccessState(
-        courses: List<CourseWithWeeks>,
-        snapshot: DataSnapshot,
-        today: LocalDate
-    ): TodayUiState.Success {
-        val slotMap = snapshot.timeSlots.associateBy { it.number }
+        internal fun observeSchedule(
+            today: LocalDate,
+            settings: AppSettingsModel,
+            config: CourseTableConfig?,
+            appSettingsRepository: AppSettingsRepository,
+            courseTableRepository: CourseTableRepository,
+            timeScheduleRepository: TimeScheduleRepository
+        ): Flow<TodayUiState.Success> {
+            val tableId = settings.currentCourseTableId
+            val startDate = config?.semesterStartDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            val totalWeeks = config?.semesterTotalWeeks ?: DEFAULT_SEMESTER_TOTAL_WEEKS
+            val firstDayOfWeek = config?.firstDayOfWeek ?: DayOfWeek.MONDAY.isoDayNumber
 
-        val displayModels = courses.map { item ->
-            val startSlot = slotMap[item.course.startSection]
-            val endSlot = slotMap[item.course.endSection]
-            CourseDisplayModel(
-                course = item.course,
-                startTime = item.course.customStartTime ?: startSlot?.startTime,
-                endTime = item.course.customEndTime ?: endSlot?.endTime
-            )
-        }.sortedWith(
-            compareBy<CourseDisplayModel> { it.startTime ?: MAX_TIME_SORT_KEY }
-                .thenBy { it.endTime ?: MAX_TIME_SORT_KEY }
-        )
+            fun observeDay(targetDate: LocalDate): Flow<DayScheduleSnapshot> {
+                val weekIndex = appSettingsRepository.getWeekIndexAtDate(
+                    targetDate, startDate?.toString(), firstDayOfWeek
+                )?.takeIf { it in 1..totalWeeks }
+                val status = resolveTodayStatus(targetDate, startDate, weekIndex)
+                val isHoliday = settings.skippedDates.contains(targetDate.toString())
+                val coursesFlow = if (status == TodayStatus.Normal && weekIndex != null && !isHoliday) {
+                    courseTableRepository.getCoursesForDay(tableId, weekIndex, targetDate.dayOfWeek.isoDayNumber)
+                } else {
+                    flowOf(emptyList<CourseWithWeeks>())
+                }
 
-        return TodayUiState.Success(
-            courses = displayModels,
-            weekIndex = snapshot.weekIndex ?: 0,
-            today = today,
-            status = snapshot.status,
-            startDate = snapshot.startDate,
-            totalWeeks = snapshot.totalWeeks,
-            firstDayOfWeek = snapshot.firstDayOfWeek
-        )
+                return combine(
+                    coursesFlow,
+                    timeScheduleRepository.observeEffectiveTimeSlots(tableId, targetDate)
+                ) { courses, timeSlots ->
+                    val slots = timeSlots.associateBy { it.number }
+                    val displayModels = courses.map { (course) ->
+                        CourseDisplayModel(
+                            course = course,
+                            startTime = course.customStartTime ?: slots[course.startSection]?.startTime,
+                            endTime = course.customEndTime ?: slots[course.endSection]?.endTime
+                        )
+                    }.sortedWith(
+                        compareBy<CourseDisplayModel> { it.startTime ?: MAX_TIME_SORT_KEY }
+                            .thenBy { it.endTime ?: MAX_TIME_SORT_KEY }
+                    )
+                    DayScheduleSnapshot(
+                        date = targetDate,
+                        courses = displayModels,
+                        weekIndex = weekIndex ?: 0,
+                        status = status,
+                        isHoliday = isHoliday,
+                        emptyReason = resolveEmptyReason(status, isHoliday, displayModels.isNotEmpty()),
+                        startDate = startDate,
+                        totalWeeks = totalWeeks,
+                        firstDayOfWeek = firstDayOfWeek
+                    )
+                }
+            }
+
+            return combine(observeDay(today), observeDay(today.plus(1, DateTimeUnit.DAY))) { day, tomorrow ->
+                TodayUiState.Success(
+                    courses = day.courses,
+                    weekIndex = day.weekIndex,
+                    today = day.date,
+                    status = day.status,
+                    startDate = day.startDate,
+                    totalWeeks = day.totalWeeks,
+                    firstDayOfWeek = day.firstDayOfWeek,
+                    isHoliday = day.isHoliday,
+                    emptyReason = day.emptyReason,
+                    tomorrow = tomorrow
+                )
+            }
+        }
     }
+}
+
+internal fun resolveTodayStatus(date: LocalDate, startDate: LocalDate?, weekIndex: Int?): TodayStatus = when {
+    startDate == null -> TodayStatus.NoSemesterConfig
+    date < startDate -> TodayStatus.Vacation
+    weekIndex == null -> TodayStatus.SemesterEnded
+    else -> TodayStatus.Normal
+}
+
+internal fun resolveEmptyReason(status: TodayStatus, isHoliday: Boolean, hasCourses: Boolean): TodayEmptyReason? = when {
+    hasCourses -> null
+    status == TodayStatus.NoSemesterConfig -> TodayEmptyReason.NoSemesterConfig
+    status == TodayStatus.Vacation -> TodayEmptyReason.Vacation
+    status == TodayStatus.SemesterEnded -> TodayEmptyReason.SemesterEnded
+    isHoliday -> TodayEmptyReason.Holiday
+    else -> TodayEmptyReason.NoCourses
 }
 
 data class CourseDisplayModel(
@@ -169,6 +170,26 @@ data class CourseDisplayModel(
 
 enum class TodayStatus { Normal, NoSemesterConfig, SemesterEnded, Vacation }
 
+enum class TodayEmptyReason {
+    NoSemesterConfig,
+    Vacation,
+    SemesterEnded,
+    Holiday,
+    NoCourses
+}
+
+data class DayScheduleSnapshot(
+    val date: LocalDate,
+    val courses: List<CourseDisplayModel>,
+    val weekIndex: Int,
+    val status: TodayStatus,
+    val isHoliday: Boolean,
+    val emptyReason: TodayEmptyReason?,
+    val startDate: LocalDate?,
+    val totalWeeks: Int,
+    val firstDayOfWeek: Int
+)
+
 sealed class TodayUiState {
     data object Loading : TodayUiState()
     data class Success(
@@ -178,6 +199,9 @@ sealed class TodayUiState {
         val status: TodayStatus,
         val startDate: LocalDate?,
         val totalWeeks: Int,
-        val firstDayOfWeek: Int
+        val firstDayOfWeek: Int,
+        val isHoliday: Boolean = false,
+        val emptyReason: TodayEmptyReason? = null,
+        val tomorrow: DayScheduleSnapshot? = null
     ) : TodayUiState()
 }

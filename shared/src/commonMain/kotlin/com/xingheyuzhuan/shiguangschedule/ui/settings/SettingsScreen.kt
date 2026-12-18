@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,9 +56,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xingheyuzhuan.shiguangschedule.Destination
 import com.xingheyuzhuan.shiguangschedule.data.model.AppThemeMode
+import com.xingheyuzhuan.shiguangschedule.data.repository.SchoolHistoryRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.SchoolRepository
 import com.xingheyuzhuan.shiguangschedule.ui.components.DatePickerModal
 import com.xingheyuzhuan.shiguangschedule.ui.components.NativeNumberPicker
+import com.xingheyuzhuan.shiguangschedule.ui.schoolselection.resolveSchoolImportDestination
 import com.xingheyuzhuan.shiguangschedule.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.launch
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
@@ -107,6 +112,10 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val appVersionName: String = koinInject(named("AppVersionName"))
+    val schoolRepository: SchoolRepository = koinInject()
+    val schoolHistoryRepository: SchoolHistoryRepository = koinInject()
+    val coroutineScope = rememberCoroutineScope()
+    var isOpeningImport by remember { mutableStateOf(false) }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
 
     Scaffold(
@@ -189,10 +198,24 @@ fun SettingsScreen(
                     bottom = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 )
             ) {
-                // 1. 顶部主卡：一键导入课表
+                // 1. 顶部主卡：一键导入课表（单校单适配直接进教务页，省去多余选择页）
                 item {
                     ImportScheduleHeroCard(
-                        onClick = { onNavigate(Destination.CourseTableConversion) }
+                        onClick = {
+                            if (isOpeningImport) return@ImportScheduleHeroCard
+                            isOpeningImport = true
+                            coroutineScope.launch {
+                                try {
+                                    val dest = resolveSchoolImportDestination(
+                                        schoolRepository = schoolRepository,
+                                        schoolHistoryRepository = schoolHistoryRepository
+                                    )
+                                    onNavigate(dest)
+                                } finally {
+                                    isOpeningImport = false
+                                }
+                            }
+                        }
                     )
                 }
 

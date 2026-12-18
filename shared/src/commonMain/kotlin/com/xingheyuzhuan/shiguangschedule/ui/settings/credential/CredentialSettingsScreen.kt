@@ -1,5 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.ui.settings.credential
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,13 +12,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,10 +27,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,17 +53,6 @@ import org.koin.compose.koinInject
 import shiguangschedule.shared.generated.resources.Res
 import shiguangschedule.shared.generated.resources.arrow_back_24px
 
-/**
- * 教务账号自动填充设置。
- *
- * 让用户不必每次导入课表都重新输入学号密码：
- * 保存一次，之后打开教务登录页自动填好表单。
- *
- * 安全说明（界面里也会告知用户）：
- * - 密码用 Android Keystore 保护的密钥加密后存储在本地
- * - 不上传服务器、不写入备份文件
- * - 可随时在这里一键清除
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CredentialSettingsScreen(
@@ -77,7 +70,6 @@ fun CredentialSettingsScreen(
     var isSaving by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
-    // 读取已保存的账号与开关状态（密码只做占位提示，不回显明文）
     LaunchedEffect(Unit) {
         username = credentialRepository.usernameFlow.first()
         enabled = credentialRepository.isAutoFillEnabledFlow.first()
@@ -86,9 +78,10 @@ fun CredentialSettingsScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("教务账号自动填充") },
+                title = { Text("教务自动登录", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -96,7 +89,10 @@ fun CredentialSettingsScreen(
                             contentDescription = "返回"
                         )
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -117,81 +113,74 @@ fun CredentialSettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(2.dp))
 
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                modifier = Modifier.fillMaxWidth()
+            // 账号密码卡片
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
+                shadowElevation = 1.dp
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "启用后，打开教务系统登录页会自动填好账号密码，不用每次重打。",
-                        style = MaterialTheme.typography.bodyMedium
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("学号") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "密码使用手机系统级密钥（Android Keystore）加密后保存在本机，不会上传服务器，也不会写进备份文件。可随时一键清除。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("密码") },
+                        placeholder = {
+                            Text(if (username.isNotBlank()) "留空保持原密码" else "cjxy+身份证后6位")
+                        },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
-
-            OutlinedTextField(
-                value = username,
-                onValueChange = { username = it },
-                label = { Text("学号") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("密码") },
-                placeholder = { Text("cjxy+身份证后6位") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "留空密码则保留原先保存的密码不变",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(Modifier.height(20.dp))
-
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                modifier = Modifier.fillMaxWidth()
+            // 自动填充开关卡片
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
+                shadowElevation = 1.dp
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val next = !enabled
+                                enabled = next
+                                scope.launch { credentialRepository.setEnabled(next) }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("启用自动填充", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "打开教务页时自动填好表单",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "启用自动填充",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Switch(
                             checked = enabled,
                             onCheckedChange = { checked ->
@@ -201,21 +190,30 @@ fun CredentialSettingsScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.75.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                    )
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val next = !autoSubmit
+                                autoSubmit = next
+                                scope.launch { credentialRepository.setAutoSubmit(next) }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("填完自动提交", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "开启后会替你点「登录」，请确认账号密码无误再开启",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "填完自动登录",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Switch(
                             checked = autoSubmit,
                             onCheckedChange = { checked ->
@@ -227,12 +225,10 @@ fun CredentialSettingsScreen(
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
-
             Button(
                 onClick = {
                     if (username.isBlank()) {
-                        scope.launch { snackbarHostState.showSnackbar("请先填写学号 / 账号") }
+                        scope.launch { snackbarHostState.showSnackbar("请先填写学号") }
                         return@Button
                     }
                     isSaving = true
@@ -240,7 +236,6 @@ fun CredentialSettingsScreen(
                         val ok = if (password.isNotBlank()) {
                             credentialRepository.saveCredential(username, password)
                         } else {
-                            // 只改账号，保留原密码
                             credentialRepository.updateUsername(username)
                             credentialRepository.setEnabled(enabled)
                             true
@@ -255,29 +250,29 @@ fun CredentialSettingsScreen(
                     }
                 },
                 enabled = !isSaving,
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(50.dp)
             ) {
-                Text(if (isSaving) "保存中…" else "保存")
+                Text(if (isSaving) "保存中…" else "保存", fontWeight = FontWeight.Bold)
             }
-
-            Spacer(Modifier.height(12.dp))
 
             OutlinedButton(
                 onClick = { showClearConfirm = true },
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
-                Text("清除已保存的账号密码")
+                Text("清除已保存账号")
             }
 
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            title = { Text("确认清除？") },
-            text = { Text("将删除本机保存的教务账号与密码，且不再自动填充。此操作不可撤销。") },
+            title = { Text("确认清除？", fontWeight = FontWeight.Bold) },
+            text = { Text("将删除本机保存的教务账号与密码。") },
             confirmButton = {
                 TextButton(onClick = {
                     showClearConfirm = false
@@ -289,7 +284,7 @@ fun CredentialSettingsScreen(
                         autoSubmit = false
                         snackbarHostState.showSnackbar("已清除")
                     }
-                }) { Text("清除") }
+                }) { Text("清除", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirm = false }) { Text("取消") }

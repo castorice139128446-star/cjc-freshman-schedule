@@ -22,7 +22,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -201,6 +203,25 @@ fun ScheduleGrid(
         fun blockHeightPx(startSection: Float, endSection: Float): Float =
             (sectionToPx(endSection) - sectionToPx(startSection)).coerceAtLeast(0f)
         fun pxToRowIndex(y: Float): Int = sectionGeometry.rowAt(y)
+
+        val currentTimeSection = remember(
+            viewState.todayIndex,
+            viewState.currentMinutes,
+            viewState.timeSlots,
+            viewState.mergedCourses,
+            displayDaysCount,
+            is24HourMode
+        ) {
+            val mins = viewState.currentMinutes
+            if (is24HourMode || mins == null || viewState.todayIndex !in 0 until displayDaysCount) {
+                null
+            } else {
+                val windows = buildRowTimeWindows(viewState.timeSlots, viewState.mergedCourses)
+                calculateCurrentTimeSection(mins, windows)
+            }
+        }
+        val currentTimeLineColor = MaterialTheme.colorScheme.primary
+        val currentTimeDotBorderColor = MaterialTheme.colorScheme.surfaceContainerLowest
 
         fun logicalRange(item: ISingleSchedulable): SectionRange {
             val course = item.courseWrapper.course
@@ -566,6 +587,34 @@ fun ScheduleGrid(
                                     val y = rowLayout.rowTops[i]
                                     drawLine(gridLineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = strokeWidthPx)
                                 }
+                            }
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            if (currentTimeSection != null && viewState.todayIndex in 0 until displayDaysCount) {
+                                val cellWidth = size.width / displayDaysCount
+                                val y = sectionToPx(currentTimeSection).coerceIn(2.dp.toPx(), size.height - 2.dp.toPx())
+                                val startX = viewState.todayIndex * cellWidth
+                                val endX = startX + cellWidth
+                                val dotRadius = 3.5.dp.toPx()
+                                val lineWidth = 1.8.dp.toPx()
+                                drawLine(
+                                    color = currentTimeLineColor,
+                                    start = Offset(startX + dotRadius, y),
+                                    end = Offset(endX - 1.dp.toPx(), y),
+                                    strokeWidth = lineWidth,
+                                    cap = StrokeCap.Round
+                                )
+                                drawCircle(
+                                    color = currentTimeDotBorderColor,
+                                    radius = dotRadius + 1.2.dp.toPx(),
+                                    center = Offset(startX + dotRadius, y)
+                                )
+                                drawCircle(
+                                    color = currentTimeLineColor,
+                                    radius = dotRadius,
+                                    center = Offset(startX + dotRadius, y)
+                                )
                             }
                         }
                         .pointerInput(displayDaysCount, sectionHeightPx, viewState.firstDayOfWeek, maxGridSections, is24HourMode, state.expandedItem, rowLayout) {
