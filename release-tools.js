@@ -136,7 +136,7 @@ function createPayload(report, body, baseUrl) {
     html_url: base + '/', published_at: new Date().toISOString(),
     assets: report.records.map((record, i) => ({
       name: apkName(ABIS[i]), size: record.size, sha256: record.sha256,
-      browser_download_url: `${base}/${apkName(ABIS[i])}`,
+      browser_download_url: `${base}/${apkName(ABIS[i])}?v=${encodeURIComponent(report.version)}`,
     })),
   };
 }

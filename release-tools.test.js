@@ -24,13 +24,14 @@ test('缺少架构、错误包名、调换架构或更换签名都停止发布',
     assert.throws(() => tools.validateRecords(changed));
   }
 });
-test('versionCode 自动从 APK 生成，同时登记实际文件校验值', () => {
+test('versionCode 自动从 APK 生成，同时登记实际文件校验值与防缓存版本参数', () => {
   const report = tools.validateRecords(records());
   const payload = tools.createPayload(report, '修复拖拽', 'https://laodakebiao.top');
   assert.equal(payload.versionCode, 124);
   assert.equal(payload.tag_name, 'v9.34');
   assert.equal(payload.assets.length, 3);
   assert.equal(payload.assets[0].sha256, 'a'.repeat(64));
+  assert.equal(payload.assets[0].browser_download_url, 'https://laodakebiao.top/laoda-schedule-arm64-v8a.apk?v=9.34');
   tools.validateManifest(report, payload);
 });
 test('打包前发现安装包或 latest.json 不一致时阻止发布', () => {
